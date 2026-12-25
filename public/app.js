@@ -1,11 +1,11 @@
 import { ROLES, DEPARTMENTS } from '/roles.js';
 
 const $ = s => document.querySelector(s);
-const COLORS = { moderator: '#33475b', planning: '#2f7d4f', design: '#a3336f', dev: '#2b6cb0', finance: '#b7791f', qa: '#c53030', legal: '#6b46c1' };
+const COLORS = { moderator: '#33475b', planning: '#1f6b40', design: '#99285f', dev: '#1f5a99', finance: '#875407', qa: '#ab2424', legal: '#5b35a8' };
 const MODEL = { claude: 'Claude', gemini: 'Gemini' };
 const SHORT = { moderator: '진행', planning: '기획', design: '디자인', dev: '개발', finance: '재무', qa: 'QA', legal: '법무' };
 const STATUS = { open: '논의 중', decided: '결정', deferred: '나중에' };
-let room = null, source = null, alive = null;
+let room = null, source = null, alive = null, prdText = '';
 const expanded = new Set(), typing = new Set();
 
 // AI가 만든 글은 항상 textContent로만 넣는다
@@ -158,7 +158,7 @@ function render() {
   const replaced = new Set(room.decisions.map(d => d.supersedes).filter(Boolean));
   const decisions = room.decisions.filter(d => !replaced.has(d.id));
   $('#notice').hidden = !decisions.length;
-  if (decisions.length) $('#notice').textContent = `결정 ${decisions.length}건 (최근: ${decisions.at(-1).text})`;
+  if (decisions.length) $('#notice').replaceChildren(el('span', { text: `결정 ${decisions.length}건 (최근: ${decisions.at(-1).text})` }));
   else $('#decisions').hidden = true;
   const items = () => decisions.map(d => el('li', {}, el('b', { text: d.id }), el('span', { text: d.text })));
   $('#decisions').replaceChildren(...items());
@@ -179,6 +179,18 @@ function render() {
   for (const b of document.querySelectorAll('#composer [data-decision]')) b.hidden = !!proposal || !open;
   renderTyping();
   if (atBottom) view.scrollTop = room.messages.length ? view.scrollHeight : 0;
+}
+
+// PRD 보기용 최소 표시: 제목, 목록, 인용만. 글은 textContent로 넣는다
+function markdown(text) {
+  return text.split(/\r?\n/).filter(line => line.trim()).map(line => {
+    const plain = line.replace(/\*\*/g, '');
+    const head = plain.match(/^(#{1,4}) +(.*)/);
+    if (head) return el(`h${Math.min(head[1].length + 1, 4)}`, { text: head[2] });
+    if (plain.startsWith('> ')) return el('blockquote', { text: plain.slice(2) });
+    const item = plain.match(/^\s*- +(.*)/);
+    return item ? el('p', { class: 'li', text: item[1] }) : el('p', { text: plain });
+  });
 }
 
 async function send() {
@@ -225,15 +237,19 @@ for (const button of document.querySelectorAll('[data-decision]')) {
   button.onclick = () => post('decision', { action: button.dataset.decision, text: $('#proposal-text').value,
     issueId: $('#proposal').dataset.issue, replace: $('#replace-check').checked });
 }
-$('#notice').onclick = () => { $('#decisions').hidden = !$('#decisions').hidden; };
+$('#notice').onclick = () => {
+  $('#decisions').hidden = !$('#decisions').hidden;
+  $('#notice').ariaExpanded = String(!$('#decisions').hidden);
+};
 $('#finish').onclick = () => post('finish');
 $('#view-prd').onclick = async () => {
   const text = await api(`rooms/${room.id}/prd`);
   if (text === null) return;
-  $('#prd-text').textContent = text;
+  prdText = text;
+  $('#prd-text').replaceChildren(...markdown(text));
   $('#prd').showModal();
 };
-$('#copy').onclick = () => navigator.clipboard.writeText($('#prd-text').textContent).then(() => toast('복사했습니다'));
+$('#copy').onclick = () => navigator.clipboard.writeText(prdText).then(() => toast('복사했습니다'));
 $('#folder').onclick = () => post('open-folder');
 $('#close-prd').onclick = () => $('#prd').close();
 

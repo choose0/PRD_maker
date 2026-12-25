@@ -206,3 +206,11 @@ test('[I-6] 방의 연결만으로도 창이 열린 것으로 본다', async () 
   app.closeAllConnections();
   app.close();
 });
+
+test('화면 글꼴을 서버가 내려준다', async () => {
+  const s = await start();
+  const res = await fetch(s.base + '/pretendard.woff2');
+  assert.equal(res.status, 200);
+  assert.equal(Buffer.from(await res.arrayBuffer()).subarray(0, 4).toString(), 'wOF2');
+  s.stop();
+});

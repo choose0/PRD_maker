@@ -11,13 +11,15 @@ import { verify, checkFolder } from './verify.js';
 import { createClaude } from './ai/claude.js';
 import { createGemini } from './ai/gemini.js';
 import { rolesFor, isDoc, TYPES, MODELS } from './roles.js';
-import { STYLE, plain, loadRules, referenceFiles } from './style.js';
+import { STYLE, plain } from './style.js';
+import { loadRules, referenceFiles } from './rules.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PORT = 4317;
 const TEXT_LIMIT = 30_000; // ponytail: 긴 문서는 앞부분만 싣는다. 필요하면 요약 호출을 추가
 const STATIC = {
   '/': ['index.html', 'text/html'], '/style.css': ['style.css', 'text/css'], '/app.js': ['app.js', 'text/javascript'], '/roles.js': ['../src/roles.js', 'text/javascript'],
+  '/style.js': ['../src/style.js', 'text/javascript'],
   '/pretendard.woff2': ['pretendard.woff2', 'font/woff2'],
 };
 

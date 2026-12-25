@@ -314,3 +314,21 @@ test('응답을 만드는 중인 방은 삭제하지 않는다', async () => {
   assert.equal((await s.call('POST', `/api/rooms/${id}/delete`, {})).status, 409);
   s.stop();
 });
+
+test('화면이 불러오는 모든 모듈을 내주고, 그 안에 Node 전용 코드가 없다', async () => {
+  const s = await start();
+  const seen = new Set();
+  const load = async url => {
+    if (seen.has(url.pathname)) return;
+    seen.add(url.pathname);
+    const res = await fetch(url);
+    assert.equal(res.status, 200, url.pathname);
+    for (const [, from] of (await res.text()).matchAll(/^(?:import|export)\b[^'\n]*?from\s+'([^']+)'/gm)) {
+      assert.ok(!from.startsWith('node:'), `${url.pathname} -> ${from}`);
+      await load(new URL(from, url));
+    }
+  };
+  await load(new URL('/app.js', s.base));
+  assert.ok(seen.size > 1);
+  s.stop();
+});

@@ -2,6 +2,7 @@
 import { stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { plain } from './style.js';
 
 const fail = message => Object.assign(new Error(message), { status: 400 });
 
@@ -68,7 +69,7 @@ export async function verify({ markdown, checker, dir, file, previous = [] }) {
       if (!proven) [status, reason] = ['manual', `근거를 확인할 수 없어 직접 확인이 필요합니다. ${reason}`.trim()];
       else if (!file) evidence = line ? `${at}:${line}` : at;
     }
-    return { id, text, status, reason, evidence, ...(before.has(id) && { before: before.get(id) }) };
+    return { id, text, status, reason: plain(reason), evidence, ...(before.has(id) && { before: before.get(id) }) };
   }));
   return judged.sort((a, b) => (b.before === 'fail') - (a.before === 'fail'));
 }

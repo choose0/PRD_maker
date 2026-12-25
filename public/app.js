@@ -52,7 +52,7 @@ async function loadRooms() {
   $('#rooms').replaceChildren(...rooms.map(r => el('li', {},
     el('button', { class: 'open-room', onclick: () => { location.hash = r.id; }, ariaCurrent: String(r.id === room?.id) },
       el('b', { text: r.title }),
-      el('small', { text: r.note || `${isDoc(r.type) ? `${TYPES[r.type]} · ` : ''}${r.phase === 'done' ? '작성 완료' : r.last || '새 대화'}` })),
+      el('small', { text: r.note || `${isDoc(r.type) ? `${TYPES[r.type]}, ` : ''}${r.phase === 'done' ? '작성 완료' : r.last || '새 대화'}` })),
     el('div', { class: 'tools' },
       el('button', { text: '수정', ariaLabel: `${r.title} 수정`, onclick: () => {
         target = r;
@@ -242,7 +242,7 @@ function renderCheck() {
   const doc = isDoc(room.type);
   const results = room.verify?.results ?? [];
   $('#check-help').textContent = doc
-    ? '완성한 문서를 고르면 설계서의 합격 기준과 하나씩 대조합니다. HWP·Word·PPT는 PDF로 저장해서 올려 주세요.'
+    ? '완성한 문서를 고르면 설계서의 합격 기준과 하나씩 대조합니다. HWP, Word, PPT는 PDF로 저장해서 올려 주세요.'
     : '구현한 코드 폴더의 경로를 넣으면 합격 기준과 하나씩 대조합니다. 코드는 읽기만 하고 실행하지 않습니다.';
   $('#check-folder').hidden = doc;
   $('#check-doc').hidden = !doc;

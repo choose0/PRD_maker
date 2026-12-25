@@ -1,4 +1,4 @@
-/* 회의록 디자인: 짙은 녹색 옆판, 흰 머리·입력부, 회색 회의장 위의 흰 발언 카드, 오른쪽 안건 현황 */
+/* 회의록 디자인: 짙은 녹색 옆판, 흰 머리와 입력부, 회색 회의장 위의 흰 발언 카드, 오른쪽 안건 현황 */
 @font-face { font-family: "Pretendard"; src: url("/pretendard.woff2") format("woff2-variations"); font-weight: 45 920; font-display: swap; }
 :root {
   --ink: #17201d; --sub: #4f5b57; --sheet: #fff; --floor: #e8ecea; --tint: #f4f6f5; --line: #d3dad6;
@@ -123,7 +123,7 @@ dialog::backdrop { background: rgb(15 28 24 / .55); }
 #prd-text h4 { font-size: 16px; font-weight: 700; margin: 16px 0 4px; }
 #prd-text p { margin: 4px 0; white-space: pre-wrap; }
 #prd-text p.li { padding-left: 18px; text-indent: -12px; }
-#prd-text p.li::before { content: "• "; color: var(--sub); }
+#prd-text p.li::before { content: "- "; color: var(--sub); }
 #prd-text blockquote { background: var(--seal-tint); border-radius: 8px; padding: 8px 14px; color: var(--seal); margin-bottom: 14px; }
 dialog .actions { padding: 10px 24px 0; border-top: 1px solid var(--line); justify-content: flex-end; }
 #toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 9px 18px; border-radius: 8px; }

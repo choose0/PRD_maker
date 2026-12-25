@@ -1,11 +1,12 @@
 // 회의 순서를 통제한다. AI는 agents[역할].ask() 뒤에 있다.
 import { randomUUID } from 'node:crypto';
 import { rolesFor, departmentsFor, isDoc } from './roles.js';
+import { plain } from './style.js';
 
 export const PRD_ITEMS = ['해결할 문제', '사용자와 사용 상황', '만들 것과 만들지 않을 것', '기능과 합격 기준',
   '화면 흐름', '데이터와 기술 조건', '예외 상황', '비용과 제약', '구현 순서'];
-export const DOC_ITEMS = ['목적과 독자', '핵심 메시지', '제출 조건(분량·형식·기한)', '목차', '장별 내용과 합격 기준',
-  '표·그림과 디자인', '자료와 출처'];
+export const DOC_ITEMS = ['목적과 독자', '핵심 메시지', '제출 조건(분량, 형식, 기한)', '목차', '장별 내용과 합격 기준',
+  '표, 그림, 디자인', '자료와 출처'];
 
 // 웹 검색을 끈 방에서는 자료조사팀을 부르지 않는다
 const callable = room => departmentsFor(room.type).filter(d => d !== 'research' || room.web !== false);
@@ -59,8 +60,9 @@ export function activeDecisions(room) {
 }
 
 export class Meeting {
-  constructor({ room, save, emit, agents }) {
+  constructor({ room, save, emit, agents, rules = '' }) {
     Object.assign(this, { room, save, emit, agents });
+    this.rules = rules && `[문서 형식 규칙: 이 문서는 아래를 따른다]\n${rules}`;
     this.turn = 0;      // 사용자가 끼어들 때마다 올라가고, 진행 중인 라운드는 남은 단계를 버린다
     this.chain = Promise.resolve();
     this.queued = 0;
@@ -90,7 +92,7 @@ export class Meeting {
 
   async post(from, raw, extra = {}) {
     const spoken = from !== 'user' && from !== 'system';
-    const [text, ...rest] = spoken ? String(raw).replaceAll('**', '').split(/^\s*---\s*$/m) : [String(raw)];
+    const [text, ...rest] = spoken ? plain(raw).replaceAll('**', '').split(/^\s*---\s*$/m) : [String(raw)];
     const message = { id: randomUUID(), at: new Date().toISOString(), from, kind: 'chat',
       text: text.trim(), detail: rest.join('---').trim(), replyTo: null, retry: null, ...extra };
     this.room.messages.push(message);
@@ -107,7 +109,7 @@ export class Meeting {
   async call(who, task, schema) {
     this.emit('typing', { from: who, on: true });
     try {
-      return await this.agents[who].ask({ lines: transcript(this.room), sources: sourceText(this.room), task, schema });
+      return await this.agents[who].ask({ lines: transcript(this.room), sources: [this.rules, sourceText(this.room)].filter(Boolean).join('\n\n'), task, schema });
     } finally {
       this.emit('typing', { from: who, on: false });
     }
@@ -138,7 +140,7 @@ export class Meeting {
     const answer = await this.call(dept,
       `${task}\ntext에는 답을 쓰고, sources에는 실제로 열어 본 페이지만 제목, 주소, 확인한 내용(summary)으로 담아.`, RESEARCH);
     const { text = '', sources = [] } = typeof answer === 'string' ? { text: answer } : answer;
-    return { text, sources: sources.filter(s => webUrl(s.url)) };
+    return { text, sources: sources.filter(s => webUrl(s.url)).map(s => ({ ...s, title: plain(s.title ?? ''), summary: plain(s.summary ?? '') })) };
   }
 
   // 같은 주소는 한 번만 넣는다
@@ -243,14 +245,14 @@ ${label} 항목: ${items.join(', ')}
 
     if (next.action === 'issue') {
       const departments = [...new Set(next.departments ?? [])].filter(d => pickable(this.room).includes(d)).slice(0, 3);
-      const title = next.title || next.text;
+      const title = plain(next.title || next.text);
       const earlier = this.room.issues.findIndex(i => i.status === 'deferred' && i.title === title);
       const issue = earlier >= 0 ? this.room.issues.splice(earlier, 1)[0] : { id: randomUUID(), title };
       Object.assign(issue, { departments: departments.length ? departments : ['planning', isDoc(this.room.type) ? 'editorial' : 'dev'], status: 'open', qa: false });
       this.room.issues.push(issue);
       this.room.phase = 'meeting';
       this.emit('room', this.room);
-      if (next.text && next.text !== issue.title) await this.post('moderator', next.text);
+      if (next.text && plain(next.text) !== issue.title) await this.post('moderator', next.text);
       await this.post('moderator', issue.title, { kind: 'issue' });
       await this.round(issue, turn);
     } else if (next.action === 'consult') {
@@ -321,7 +323,7 @@ ${label} 항목: ${items.join(', ')}
           return;
         }
         if (issue.status !== 'open') return; // 만드는 동안 미뤄졌다
-        this.room.proposal = { issueId: issue.id, text, supersedes: this.room.decisions.some(d => d.id === supersedes) ? supersedes : null };
+        this.room.proposal = { issueId: issue.id, text: plain(text), supersedes: this.room.decisions.some(d => d.id === supersedes) ? supersedes : null };
         await this.changed();
       } catch (e) {
         await this.fail('moderator', e, null);

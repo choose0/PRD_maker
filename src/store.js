@@ -74,7 +74,7 @@ export function createStore(rootDir) {
       // 윈도우와 유닉스 구분자를 모두 잘라 파일 이름만 남긴다
       const base = String(name).split(/[\\/]/).pop().replace(/[<>:"|?*\x00-\x1f]/g, '_').slice(-80);
       const kind = KINDS[path.extname(base).toLowerCase()];
-      if (!kind) throw new Error('지원하지 않는 파일 형식입니다 (txt, md, pdf, png, jpg, webp). HWP·Word·PPT는 PDF로 저장해서 올려 주세요');
+      if (!kind) throw new Error('지원하지 않는 파일 형식입니다 (txt, md, pdf, png, jpg, webp). HWP, Word, PPT는 PDF로 저장해서 올려 주세요');
       if (buffer.length > MAX_FILE) throw new Error('파일은 10MB까지 올릴 수 있습니다');
       const files = path.join(dir(id), 'files');
       await mkdir(files, { recursive: true });

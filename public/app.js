@@ -68,7 +68,7 @@ async function loadRooms() {
 }
 
 // 남은 사용량. 막대는 남은 양, 옆 글은 다시 채워지기까지 남은 시간
-let usage = [], refreshing = false;
+let usage = null, refreshing = false;
 function until(at) {
   const min = Math.ceil((new Date(at) - Date.now()) / 60_000);
   if (min <= 0) return '곧 다시 참';
@@ -78,6 +78,7 @@ function until(at) {
 }
 
 function renderUsage() {
+  if (!usage) { $('#usage').hidden = false; $('#usage').replaceChildren(el('li', { text: '사용량 읽는 중...' })); return; }
   $('#usage').hidden = !usage.length;
   $('#usage').replaceChildren(...usage.map(u => el('li', { class: u.left !== null && u.left < 20 ? 'low' : '' },
     el('span', { text: u.label }),
@@ -90,6 +91,7 @@ setInterval(renderUsage, 60_000);
 
 async function loadUsage(fresh) {
   if (fresh) { refreshing = true; renderUsage(); }
+  if (!usage) renderUsage();
   const list = await api(fresh ? 'usage?fresh=1' : 'usage');
   if (fresh) refreshing = false;
   if (list) usage = list;
@@ -167,14 +169,18 @@ function badge(key) {
 // 채팅방이 없거나 아직 아무 말도 없을 때 보여주는 안내
 function welcome() {
   const step = (title, text) => el('li', {}, el('b', { text: title }), el('span', { text }));
-  return el('div', { class: 'welcome' },
+  const keys = Object.keys(roles());
+  return el('div', { class: 'welcome' }, el('div', { class: 'sheet' },
     el('h3', { text: room ? (isDoc(room.type) ? `어떤 ${TYPES[room.type]}를 준비하나요?` : '무엇을 만들고 싶으세요?') : '회의를 열어 볼까요?' }),
-    el('p', { text: room ? (isDoc(room.type) ? '주제를 말하고, 과제 안내문이나 양식이 있으면 끌어다 놓으세요.' : '한두 문장이면 충분합니다. 메모나 화면 캡처도 끌어다 놓을 수 있습니다.') : '왼쪽의 [+ 새 회의]를 누르면 시작됩니다.' }),
+    el('p', { text: room ? (isDoc(room.type) ? '주제를 말하고, 과제 안내문이나 양식이 있으면 끌어다 놓으세요.' : '한두 문장이면 충분합니다. 메모나 화면 캡처도 끌어다 놓을 수 있습니다.') : '안건을 하나씩 따져 보고, 결정은 직접 내립니다.' }),
+    !room && el('button', { class: 'primary start', text: '새 회의 열기', onclick: () => $('#new-room').click() }),
     el('ol', { class: 'steps' },
       step('안건', '진행자가 한 번에 하나씩 꺼냅니다.'),
       step('토론', '부서들이 각자 관점에서 따져 봅니다.'),
       step('결정', '마지막 결정은 내가 합니다.')),
-    el('ul', { class: 'members' }, ...Object.keys(roles()).map(k => el('li', {}, badge(k), el('span', { text: roles()[k].name })))));
+    el('div', { class: 'attendees' },
+      el('div', { class: 'stack' }, ...keys.map(badge)),
+      el('p', { text: keys.map(k => roles()[k].name).join(', ') }))));
 }
 
 function renderRecord() {

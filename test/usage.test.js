@@ -7,22 +7,27 @@ import { parseUsage, cached } from '../src/usage.js';
 import { createApp } from '../src/server.js';
 import { createStore } from '../src/store.js';
 
+const bucket = (window, remaining_fraction, reset_time) => ({ window, remaining_fraction, reset_time });
 const raw = {
   claude: { available: true, error: false, fiveHourPercent: 55, sevenDayPercent: 10, fiveHourReset: '2026-12-25T19:20:00.000Z', sevenDayReset: null },
-  antigravity: { available: true, error: false, groups: [{ label: 'Claude+GPT', usedPercent: 0 }, { label: 'Gemini', usedPercent: 85, resetAt: '2026-12-25T18:53:21.000Z' }] },
+  agy: { command: { data: { groups: [
+    { name: 'Gemini Models', buckets: [bucket('weekly', 0.928, '2026-12-27T11:31:04Z'), bucket('5h', 0.754, '2026-12-25T18:53:21Z')] },
+    { name: 'Claude and GPT models', buckets: [bucket('weekly', 0.5), bucket('5h', 1)] },
+  ] } } },
 };
 
-test('쓴 비율을 남은 비율로 바꾼다', () => {
+test('남은 비율을 5시간과 주간으로 나눠 보여준다', () => {
   assert.deepEqual(parseUsage(raw), [
     { label: 'Claude 5시간', left: 45, reset: '2026-12-25T19:20:00.000Z' },
     { label: 'Claude 주간', left: 90, reset: null },
-    { label: 'Gemini', left: 15, reset: '2026-12-25T18:53:21.000Z' },
+    { label: 'Gemini 5시간', left: 75, reset: '2026-12-25T18:53:21Z' },
+    { label: 'Gemini 주간', left: 93, reset: '2026-12-27T11:31:04Z' },
   ]);
 });
 
 test('읽지 못한 곳은 남은 비율을 비운다', () => {
-  const list = parseUsage({ claude: { error: true, fiveHourPercent: 3 }, antigravity: null });
-  assert.deepEqual(list.map(u => u.left), [null, null, null]);
+  const list = parseUsage({ claude: { error: true, fiveHourPercent: 3 }, agy: null });
+  assert.deepEqual(list.map(u => u.left), [null, null, null, null]);
 });
 
 test('1분 안에 다시 물으면 새로 읽지 않는다', async () => {

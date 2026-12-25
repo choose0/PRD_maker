@@ -44,6 +44,14 @@ async function body(req, limit) {
   return Buffer.concat(chunks);
 }
 
+// 옛 메모장은 CP949나 UTF-16으로 저장한다
+function decodeText(buffer) {
+  const bom = buffer.subarray(0, 2).toString('hex');
+  if (bom === 'fffe' || bom === 'feff') return new TextDecoder(bom === 'fffe' ? 'utf-16le' : 'utf-16be').decode(buffer);
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(buffer); }
+  catch { return new TextDecoder('euc-kr').decode(buffer); }
+}
+
 const json = async req => {
   try { return JSON.parse((await body(req, 100_000)).toString() || '{}'); }
   catch (e) { throw e.status ? e : fail(400, '잘못된 요청'); }
@@ -82,7 +90,7 @@ export function createApp({ store, makeAgents: make = makeAgents, idleMs, onIdle
     meeting.run(async () => {
       let note;
       if (file.kind === 'text') {
-        const text = buffer.toString('utf8');
+        const text = decodeText(buffer);
         note = text.length > TEXT_LIMIT ? `${text.slice(0, TEXT_LIMIT)}\n(뒷부분 생략)` : text;
       } else {
         try {
@@ -109,6 +117,7 @@ export function createApp({ store, makeAgents: make = makeAgents, idleMs, onIdle
         const { markdown, problems } = await writePrd({ room, writer: agents.writer, checker: agents.checker });
         const file = await store.savePrd(id, markdown);
         room.phase = 'done';
+        room.hasPrd = true;
         room.prdProblems = problems;
         await meeting.post('system', problems.length
           ? `PRD를 저장했지만 확인할 점이 있습니다:\n- ${problems.join('\n- ')}`
@@ -168,6 +177,8 @@ export function createApp({ store, makeAgents: make = makeAgents, idleMs, onIdle
       }
     }
     if (req.method === 'POST') {
+      // 작성 중에 결정이나 자료가 바뀌면 문서와 검사 기준이 어긋난다
+      if (meeting.room.phase === 'writing' && action !== 'open-folder') throw fail(409, 'PRD를 작성 중입니다');
       if (action === 'files') {
         return send(201, await attach(entry, id, url.searchParams.get('name') ?? '', await body(req, MAX_FILE)));
       }
@@ -175,12 +186,11 @@ export function createApp({ store, makeAgents: make = makeAgents, idleMs, onIdle
       if (action === 'message') {
         const text = String(data.text ?? '').trim();
         if (!text) throw fail(400, '내용이 없습니다');
-        if (meeting.room.phase === 'writing') throw fail(409, 'PRD를 작성 중입니다');
         if (meeting.room.title === '새 PRD') meeting.room.title = text.slice(0, 20);
         await meeting.userMessage(text);
       } else if (action === 'decision') {
         if (data.action === 'propose') await meeting.requestDecision();
-        else if (data.action === 'confirm') await meeting.confirmDecision(true, data.text);
+        else if (data.action === 'confirm') await meeting.confirmDecision(true, data.text, { issueId: data.issueId, replace: data.replace });
         else if (data.action === 'reject') await meeting.confirmDecision(false);
         else if (data.action === 'defer') await meeting.defer();
         else throw fail(400, '잘못된 요청');
@@ -214,7 +224,7 @@ export function createApp({ store, makeAgents: make = makeAgents, idleMs, onIdle
     let since = Date.now();
     const timer = setInterval(async () => {
       const entries = await Promise.all(rooms.values()).catch(() => []);
-      if (windows.size || entries.some(e => e.meeting.room.busy)) since = Date.now();
+      if (windows.size || entries.some(e => e.clients.size || e.meeting.room.busy)) since = Date.now();
       else if (Date.now() - since >= idleMs) { clearInterval(timer); await closeAgents(); onIdle?.(); }
     }, Math.min(5000, idleMs));
   }

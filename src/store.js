@@ -63,7 +63,9 @@ export function createStore(rootDir) {
     async list() {
       await mkdir(root, { recursive: true });
       const rooms = await Promise.all((await readdir(root)).map(id => load(id).catch(() => null)));
-      return rooms.filter(Boolean)
+      const valid = r => typeof r?.id === 'string' && typeof r.title === 'string'
+        && typeof r.createdAt === 'string' && Array.isArray(r.messages);
+      return rooms.filter(valid)
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
         .map(r => ({ id: r.id, title: r.title, phase: r.phase, last: r.messages.at(-1)?.text ?? '' }));
     },

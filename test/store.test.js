@@ -87,3 +87,11 @@ test('읽는 중에 저장해도 실패하지 않는다', async () => {
   }
   assert.equal((await s.load(r.id)).title, 't149');
 });
+
+test('[I-7] 필드가 빠진 채팅방이 있어도 목록이 나온다', async () => {
+  const s = await fresh();
+  await s.create('정상');
+  const bad = await s.create('x');
+  await writeFile(path.join(s.dir(bad.id), 'room.json'), '{}');
+  assert.deepEqual((await s.list()).map(r => r.title), ['정상']);
+});

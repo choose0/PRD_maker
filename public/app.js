@@ -3,7 +3,7 @@ import { ROLES, DEPARTMENTS } from '/roles.js';
 const $ = s => document.querySelector(s);
 const COLORS = { moderator: '#33475b', planning: '#2f855a', design: '#b83280', dev: '#2b6cb0', finance: '#b7791f', qa: '#c53030', legal: '#6b46c1' };
 const MODEL = { claude: 'Claude', gemini: 'Gemini' };
-let room = null, source = null;
+let room = null, source = null, alive = null;
 const expanded = new Set(), typing = new Set();
 
 // AI가 만든 글은 항상 textContent로만 넣는다
@@ -48,8 +48,17 @@ async function loadRooms() {
 
 function openRoom(id) {
   source?.close();
+  alive?.close();
+  alive = null;
   room = null; typing.clear(); expanded.clear();
-  if (!id) return loadRooms();
+  // 이전 방의 결정 카드와 목록이 남지 않게 비운다
+  $('#proposal').hidden = true;
+  $('#decisions').hidden = true;
+  if (!id) {
+    // 브라우저는 주소당 연결이 6개라 창마다 하나만 쓴다. 방을 열면 방 연결이 생존 신호를 겸한다
+    alive = new EventSource('/api/alive');
+    return loadRooms();
+  }
   source = new EventSource(`/api/rooms/${id}/events`);
   source.addEventListener('room', e => { room = JSON.parse(e.data); render(); loadRooms(); });
   source.addEventListener('message', e => {
@@ -107,7 +116,10 @@ function render() {
   $('#finish').hidden = !room.issues.length;
   $('#finish').disabled = room.phase === 'writing';
   $('#finish').textContent = room.phase === 'writing' ? 'PRD 작성 중...' : 'PRD 만들기';
-  $('#view-prd').hidden = room.phase !== 'done';
+  $('#view-prd').hidden = !room.hasPrd;
+  $('#view-prd').textContent = room.phase === 'done' ? 'PRD 보기' : 'PRD 보기 (이전 버전)';
+  const writing = room.phase === 'writing';
+  for (const node of document.querySelectorAll('#composer button, #composer textarea, #composer input, #proposal button')) node.disabled = writing;
 
   const replaced = new Set(room.decisions.map(d => d.supersedes).filter(Boolean));
   const decisions = room.decisions.filter(d => !replaced.has(d.id));
@@ -117,7 +129,14 @@ function render() {
   $('#decisions').replaceChildren(...decisions.map(d => el('li', { text: `${d.id} ${d.text}` })));
 
   const proposal = room.proposal;
-  if (proposal && $('#proposal').hidden) $('#proposal-text').value = proposal.text;
+  if (proposal && ($('#proposal').hidden || $('#proposal').dataset.issue !== proposal.issueId)) {
+    $('#proposal-text').value = proposal.text;
+    $('#proposal').dataset.issue = proposal.issueId;
+    const old = room.decisions.find(d => d.id === proposal.supersedes);
+    $('#replace').hidden = !old;
+    $('#replace-check').checked = !!old;
+    $('#replace-text').textContent = old ? `${old.id} "${old.text}"을(를) 대체합니다` : '';
+  }
   $('#proposal').hidden = !proposal;
   // 결정 카드가 떠 있거나 열린 쟁점이 없으면 입력창 쪽 결정 버튼은 숨긴다
   const open = room.issues.some(i => i.status === 'open');
@@ -167,7 +186,8 @@ $('#mentions').replaceChildren(...DEPARTMENTS.map(k => el('button', {
 })));
 
 for (const button of document.querySelectorAll('[data-decision]')) {
-  button.onclick = () => post('decision', { action: button.dataset.decision, text: $('#proposal-text').value });
+  button.onclick = () => post('decision', { action: button.dataset.decision, text: $('#proposal-text').value,
+    issueId: $('#proposal').dataset.issue, replace: $('#replace-check').checked });
 }
 $('#notice').onclick = () => { $('#decisions').hidden = !$('#decisions').hidden; };
 $('#finish').onclick = () => post('finish');
@@ -181,6 +201,5 @@ $('#copy').onclick = () => navigator.clipboard.writeText($('#prd-text').textCont
 $('#folder').onclick = () => post('open-folder');
 $('#close-prd').onclick = () => $('#prd').close();
 
-new EventSource('/api/alive'); // 창이 열려 있는 동안 서버가 꺼지지 않게 한다
 window.onhashchange = () => openRoom(location.hash.slice(1));
 openRoom(location.hash.slice(1));

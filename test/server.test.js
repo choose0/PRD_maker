@@ -160,3 +160,49 @@ test('창이 연결돼 있으면 끝나지 않고, 닫히면 스스로 끝난다
   app.closeAllConnections();
   app.close();
 });
+
+test('[I-2] PRD 작성 중에는 결정과 다시 시도를 받지 않는다', async () => {
+  const s = await start({ writer: { close() {}, ask: () => new Promise(() => {}) } });
+  const id = await s.newRoom();
+  await s.call('POST', `/api/rooms/${id}/finish`, {});
+  for (const [action, body] of [['decision', { action: 'defer' }], ['retry', {}], ['message', { text: 'a' }], ['files?name=a.md', Buffer.from('a')]]) {
+    assert.equal((await s.call('POST', `/api/rooms/${id}/${action}`, body)).status, 409, action);
+  }
+  s.stop();
+});
+
+test('[I-10] PRD를 만든 기록은 대화를 이어가도 남는다', async () => {
+  const s = await start();
+  const id = await s.newRoom();
+  await s.call('POST', `/api/rooms/${id}/finish`, {});
+  await s.until(id, r => r.phase === 'done' && !r.busy);
+  await s.call('POST', `/api/rooms/${id}/message`, { text: '더' });
+  const room = await s.until(id, r => r.issues.length && !r.busy);
+  assert.equal(room.hasPrd, true);
+  s.stop();
+});
+
+test('[I-11] 옛 메모장 인코딩(CP949)과 UTF-16도 읽는다', async () => {
+  const s = await start();
+  const id = await s.newRoom();
+  await s.call('POST', `/api/rooms/${id}/files?name=a.txt`, Buffer.from([0xc8, 0xb8, 0xbf, 0xf8]));
+  await s.call('POST', `/api/rooms/${id}/files?name=b.txt`, Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('회원', 'utf16le')]));
+  const room = await s.until(id, r => r.messages.length === 2 && !r.busy);
+  for (const m of room.messages) assert.match(m.text, /회원/);
+  s.stop();
+});
+
+test('[I-6] 방의 연결만으로도 창이 열린 것으로 본다', async () => {
+  const store = createStore(await mkdtemp(path.join(tmpdir(), 'prd-idle2-')));
+  let ended = false;
+  const app = createApp({ store, makeAgents: fakeAgents(), idleMs: 100, onIdle: () => { ended = true; } });
+  await new Promise(r => app.listen(0, '127.0.0.1', r));
+  const { id } = await store.create('a');
+  const abort = new AbortController();
+  await fetch(`http://127.0.0.1:${app.address().port}/api/rooms/${id}/events`, { signal: abort.signal });
+  await new Promise(r => setTimeout(r, 350));
+  assert.equal(ended, false);
+  abort.abort();
+  app.closeAllConnections();
+  app.close();
+});

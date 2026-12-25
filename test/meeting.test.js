@@ -217,3 +217,80 @@ test('형식을 어긴 응답을 선택지로 바꿀 때 빈 말풍선을 만들
   assert.equal(last.from, 'moderator');
   assert.match(last.text, /결정/);
 });
+
+const proposed = async opts => {
+  const t = setup(opts);
+  await t.says('앱');
+  await t.m.requestDecision(); await t.m.idle();
+  return t;
+};
+
+test('[C-2] 다른 쟁점을 가리키는 확인은 저장하지 않는다', async () => {
+  const t = await proposed();
+  await t.m.confirmDecision(true, '다른 방의 문장', { issueId: 'other' }); await t.m.idle();
+  assert.equal(t.room.decisions.length, 0);
+  assert.ok(t.room.proposal);
+});
+
+test('[C-3] 대체를 거절하면 이전 결정은 남는다', async () => {
+  const t = await proposed({ next: [issue('a'), issue('b'), issue('c')], decision: [{ text: '하나', supersedes: '' }, { text: '둘', supersedes: 'D-01' }] });
+  await t.m.confirmDecision(true); await t.m.idle();
+  await t.m.requestDecision(); await t.m.idle();
+  await t.m.confirmDecision(true, undefined, { replace: false }); await t.m.idle();
+  assert.equal(t.room.decisions[1].supersedes, null);
+});
+
+test('[I-1] 사용자 말과 자료는 구분선에서 잘리지 않는다', async () => {
+  const t = setup();
+  await t.says('위\n---\n아래');
+  assert.deepEqual([t.room.messages[0].text, t.room.messages[0].detail], ['위\n---\n아래', '']);
+});
+
+test('[I-3] 결정문을 만드는 동안 미루면 카드가 뜨지 않는다', async () => {
+  const t = setup({ next: [issue('a'), issue('b')] });
+  await t.says('앱');
+  let release;
+  const real = t.m.agents.moderator;
+  t.m.agents.moderator = { ask: r => r.schema.title === 'decision' ? new Promise(res => { release = () => res({ decided: true, text: '늦음', supersedes: '' }); }) : real.ask(r) };
+  await t.m.requestDecision(); await tick();
+  await t.m.defer();
+  release(); await t.m.idle();
+  assert.equal(t.room.proposal, null);
+  assert.deepEqual(t.room.issues.map(i => i.status), ['deferred', 'open']);
+});
+
+test('[I-4] 미룬 쟁점을 다시 꺼내면 새로 만들지 않고 다시 연다', async () => {
+  const t = setup({ next: [issue('a'), issue('b'), issue('a')] });
+  await t.says('앱');
+  await t.m.defer(); await t.m.idle();
+  await t.m.requestDecision(); await t.m.idle();
+  await t.m.confirmDecision(true); await t.m.idle();
+  assert.deepEqual(t.room.issues.map(i => [i.title, i.status]), [['b', 'decided'], ['a', 'open']]);
+});
+
+test('[I-8] 저장이 계속 실패해도 거부가 새지 않는다', async () => {
+  const t = setup();
+  const leaks = [];
+  const onLeak = e => leaks.push(e);
+  process.on('unhandledRejection', onLeak);
+  let n = 0;
+  t.m.save = async () => { if (n++) throw new Error('disk full'); };
+  await t.m.userMessage('앱');
+  await t.m.idle(); await tick();
+  process.off('unhandledRejection', onLeak);
+  assert.deepEqual(leaks, []);
+});
+
+test('[I-9] 끼어들어 QA가 빠진 쟁점은 결정 전에 QA를 먼저 거친다', async () => {
+  let release, slow = true;
+  const t = setup({
+    next: [issue(), { action: 'consult', departments: ['dev'], text: '' }],
+    dept: { planning: () => slow ? new Promise(r => { release = () => r('늦음'); }) : '의견' },
+  });
+  await t.m.userMessage('앱'); await tick();
+  await t.m.userMessage('잠깐'); release(); await t.m.idle();
+  assert.ok(!t.froms().includes('qa'));
+  await t.m.requestDecision(); await t.m.idle();
+  assert.equal(t.froms().at(-1), 'qa');
+  assert.ok(t.room.proposal);
+});

@@ -11,7 +11,7 @@ import { verify, checkFolder } from './verify.js';
 import { createClaude } from './ai/claude.js';
 import { createGemini } from './ai/gemini.js';
 import { rolesFor, isDoc, TYPES, MODELS } from './roles.js';
-import { STYLE, plain, loadRules } from './style.js';
+import { STYLE, plain, loadRules, referenceFile } from './style.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PORT = 4317;
@@ -74,6 +74,7 @@ export function createApp({ store, makeAgents: make = makeAgents, idleMs, onIdle
         const emit = (type, data) => clients.forEach(res => res.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`));
         const agents = make(store.dir(id), room.type);
         const rules = rulesFile ? await loadRules(rulesFile, room.type) : '';
+        const reference = rulesFile ? await referenceFile(rulesFile, room.type) : '';
         const meeting = new Meeting({ room, agents, emit, rules, save: r => store.save(r) });
         if (room.verifying) room.verifying = false;
         if (room.busy) { // 지난번 실행이 답변 도중 꺼졌다
@@ -81,7 +82,7 @@ export function createApp({ store, makeAgents: make = makeAgents, idleMs, onIdle
           if (room.phase === 'writing') room.phase = 'meeting';
           await meeting.post('system', '중단된 응답이 있습니다.', { kind: 'error', retry: { step: 'respond' } });
         }
-        return { meeting, agents, clients, rules };
+        return { meeting, agents, clients, rules, reference };
       })();
       rooms.set(id, opening);
       opening.catch(() => rooms.delete(id));
@@ -116,7 +117,7 @@ export function createApp({ store, makeAgents: make = makeAgents, idleMs, onIdle
     return file;
   }
 
-  function finish({ meeting, agents, rules }, id) {
+  function finish({ meeting, agents, rules, reference }, id) {
     const room = meeting.room;
     if (room.phase === 'writing') throw fail(409, '이미 작성 중입니다');
     const before = room.phase === 'done' ? 'done' : 'meeting';
@@ -124,7 +125,7 @@ export function createApp({ store, makeAgents: make = makeAgents, idleMs, onIdle
     meeting.turn++;
     meeting.run(async () => {
       try {
-        const { markdown, problems } = await writePrd({ room, writer: agents.writer, checker: agents.checker, rules });
+        const { markdown, problems } = await writePrd({ room, writer: agents.writer, checker: agents.checker, rules, reference });
         const file = await store.savePrd(id, markdown);
         room.phase = 'done';
         room.hasPrd = true;

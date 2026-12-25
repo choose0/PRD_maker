@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readdir, readFile, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { STYLE, plain, loadRules } from '../src/style.js';
+import { STYLE, plain, loadRules, referenceFile } from '../src/style.js';
 import { rolesFor } from '../src/roles.js';
 import { writePrd } from '../src/prd.js';
 import { criteria } from '../src/verify.js';
@@ -40,6 +40,22 @@ test('문서 종류별 규칙 파일에서 복붙용 부분만 읽고, 없으면
   assert.equal(await loadRules(config, 'slides'), '');
   assert.equal(await loadRules(config, 'app'), '');
   assert.equal(await loadRules(path.join(dir, 'no.json'), 'report'), '');
+});
+
+test('규칙 파일 옆의 레퍼런스 파일을 찾아 문서 설계서 맨 위에서 첨부하라고 알린다', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'prd-ref-'));
+  const template = path.join(dir, '과제 형식 레퍼런스.hwpx');
+  await writeFile(template, 'x');
+  const config = path.join(dir, 'rules.json');
+  await writeFile(config, JSON.stringify({ assignment: path.join(dir, '과제 형식.md'), slides: path.join(dir, 'PPT.md') }));
+  assert.equal(await referenceFile(config, 'assignment'), template);
+  assert.equal(await referenceFile(config, 'slides'), '');
+  assert.equal(await referenceFile(config, 'app'), '');
+  const writer = { async ask() { return '# 설계서'; } };
+  const checker = { async ask() { return { problems: [] }; } };
+  const room = { type: 'assignment', title: 'a', issues: [], decisions: [], messages: [] };
+  const { markdown } = await writePrd({ room, writer, checker, reference: template });
+  assert.ok(markdown.indexOf(template) > 0 && markdown.indexOf(template) < markdown.indexOf('# 설계서'));
 });
 
 test('작성 결과는 걸러서 저장하고 글쓰기 규칙과 형식 규칙을 붙인다', async () => {

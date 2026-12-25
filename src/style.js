@@ -1,5 +1,5 @@
 // AI가 쓴 티가 나지 않게 하는 글쓰기 규칙. 지침으로 주고, 기호는 코드에서 한 번 더 거른다.
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 
 export const STYLE = [
   '[글쓰기 규칙: AI가 자주 쓰는 문체를 피한다]',
@@ -30,10 +30,22 @@ export function plain(text) {
     .replace(/[ \t]*\p{Extended_Pictographic}\uFE0F?/gu, '');
 }
 
+const rulesPath = async (config, type) => JSON.parse((await readFile(config, 'utf8')).replace(/^\uFEFF/, ''))[type];
+
+// 규칙 파일 옆에 '<이름> 레퍼런스.hwpx'가 있으면 문서를 만들 때 함께 써야 하는 틀이다
+export async function referenceFile(config, type) {
+  try {
+    const file = (await rulesPath(config, type))?.replace(/\.md$/i, ' 레퍼런스.hwpx');
+    return file && await stat(file).then(s => s.isFile()) ? file : '';
+  } catch {
+    return '';
+  }
+}
+
 // 문서 종류별 내 작성 규칙. config는 { "report": "규칙 파일 경로", ... }이고 git에 올리지 않는다
 export async function loadRules(config, type) {
   try {
-    const file = JSON.parse((await readFile(config, 'utf8')).replace(/^\uFEFF/, ''))[type];
+    const file = await rulesPath(config, type);
     if (!file) return '';
     const text = await readFile(file, 'utf8');
     return (text.match(/^```text\r?\n([\s\S]*?)^```/m)?.[1] ?? text).trim().slice(0, 30_000);

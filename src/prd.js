@@ -103,7 +103,7 @@ function writingRules(room, rules) {
   return `${head}${format}\n\n### 글쓰기 합격 기준\n${criteria.map(c => `- ${c}`).join('\n')}`;
 }
 
-export async function writePrd({ room, writer, checker, rules = '' }) {
+export async function writePrd({ room, writer, checker, rules = '', reference = '' }) {
   const lines = material(room, rules);
   writer.close?.(); // 이어 쓰는 세션은 뒤에 붙은 줄만 받으므로, 작성마다 새로 시작해 전체 자료를 준다
   const draft = async task => clean(await writer.ask({ lines, task, timeoutMs: 300_000 }));
@@ -129,5 +129,6 @@ export async function writePrd({ room, writer, checker, rules = '' }) {
   // 주소를 모델이 옮겨 적다 틀리지 않게 목록은 여기서 붙인다
   const list = activeSources(room).map(s => `- ${s.title}${s.url ? `: ${s.url}` : ''}`);
   const references = list.length ? `\n\n## 참고 자료\n${list.join('\n')}` : '';
-  return { markdown: `${NOTICE}\n\n${markdown}${references}\n\n${writingRules(room, rules)}\n`, problems };
+  const attach = isDoc(room.type) && reference ? `\n> 이 설계서를 AI 도구에 줄 때 다음 파일을 같이 첨부하세요: ${reference}` : '';
+  return { markdown: `${NOTICE}${attach}\n\n${markdown}${references}\n\n${writingRules(room, rules)}\n`, problems };
 }

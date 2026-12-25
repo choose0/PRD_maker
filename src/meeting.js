@@ -177,7 +177,7 @@ PRD 항목: ${PRD_ITEMS.join(', ')}
       if (next.text) await this.post('moderator', next.text);
       await Promise.all(departments.map(d => this.speak(d, '사용자의 마지막 말에 네 부서 관점에서 답해.')));
     } else {
-      await this.post('moderator', next.text);
+      await this.post('moderator', next.text || '정하신 방향이 있으면 [결정]을 눌러 주세요.');
     }
   }
 

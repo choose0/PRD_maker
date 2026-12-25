@@ -208,3 +208,12 @@ test('말풍선에 마크다운 강조 기호를 남기지 않는다', async () 
   await t.says('앱');
   assert.equal(t.room.messages.find(x => x.from === 'planning').text, '핵심 의견');
 });
+
+test('형식을 어긴 응답을 선택지로 바꿀 때 빈 말풍선을 만들지 않는다', async () => {
+  const t = setup({ next: [issue('a'), issue('b')] });
+  await t.says('앱');
+  await t.says('좋아');
+  const last = t.room.messages.at(-1);
+  assert.equal(last.from, 'moderator');
+  assert.match(last.text, /결정/);
+});

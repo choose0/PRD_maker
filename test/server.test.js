@@ -103,7 +103,8 @@ test('서버를 다시 만들어도 회의를 이어간다', async () => {
   const first = await start({ dev: hang });
   const id = await first.newRoom();
   await first.call('POST', `/api/rooms/${id}/message`, { text: '앱' });
-  await first.until(id, r => r.issues.length);
+  await first.until(id, r => r.messages.some(m => m.kind === 'issue'));
+  for (let i = 0; i < 100 && !(await first.store.load(id)).messages.some(m => m.kind === 'issue'); i++) await new Promise(r => setTimeout(r, 10));
   first.stop();
   const second = await start({}, first.root);
   const room = (await second.call('GET', `/api/rooms/${id}`)).body;

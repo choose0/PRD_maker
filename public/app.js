@@ -67,17 +67,25 @@ async function loadRooms() {
       } })))));
 }
 
-// 남은 사용량. 누르면 다시 채워지는 시각을 함께 보여준다
-let usage = [], showReset = false;
-const when = at => new Date(at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+// 남은 사용량. 막대는 남은 양, 옆 글은 다시 채워지기까지 남은 시간
+let usage = [];
+function until(at) {
+  const min = Math.ceil((new Date(at) - Date.now()) / 60_000);
+  if (min <= 0) return '곧 다시 참';
+  if (min >= 1440) return `${Math.round(min / 1440)}일 뒤 다시 참`;
+  const hour = Math.floor(min / 60);
+  return `${hour ? `${hour}시간 ` : ''}${min % 60}분 뒤 다시 참`;
+}
 
 function renderUsage() {
   $('#usage').hidden = !usage.length;
-  $('#usage').replaceChildren(...usage.map(u => el('span', { class: u.left !== null && u.left < 20 ? 'low' : '' },
+  $('#usage').replaceChildren(...usage.map(u => el('li', { class: u.left !== null && u.left < 20 ? 'low' : '' },
     el('span', { text: u.label }),
-    el('b', { text: u.left === null ? '확인 불가' : `${u.left}%` }),
-    showReset && u.reset && el('small', { text: `${when(u.reset)} 충전` }))));
+    u.left !== null && el('meter', { min: 0, max: 100, value: u.left, ariaLabel: `${u.label} 남은 양` }),
+    el('b', { text: u.left === null ? '값을 못 가져옴' : `${u.left}% 남음` }),
+    u.reset && el('small', { text: until(u.reset), title: new Date(u.reset).toLocaleString('ko-KR') }))));
 }
+setInterval(renderUsage, 60_000);
 
 async function loadUsage() {
   const list = await api('usage');
@@ -85,7 +93,6 @@ async function loadUsage() {
   usage = list;
   renderUsage();
 }
-$('#usage').onclick = () => { showReset = !showReset; renderUsage(); };
 
 function openRoom(id) {
   loadUsage();

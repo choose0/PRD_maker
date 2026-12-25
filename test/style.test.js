@@ -51,7 +51,7 @@ test('작성 결과는 걸러서 저장하고 글쓰기 규칙과 형식 규칙�
   assert.match(markdown, /- 가, 나/);
   assert.match(seen[0].lines.join('\n'), /표는 가로선만/);
   assert.match(markdown, /## 글쓰기 규칙[\s\S]*표는 가로선만/);
-  assert.deepEqual(criteria(markdown).map(c => c.id), ['F-00-1', 'F-00-2']);
+  assert.deepEqual(criteria(markdown).map(c => c.id), ['F-00-1', 'F-00-2', 'F-00-3']);
   const app = await writePrd({ room: { ...room, type: 'app' }, writer, checker });
   assert.match(app.markdown, /## 글쓰기 규칙/);
   assert.deepEqual(criteria(app.markdown), []);
@@ -60,10 +60,10 @@ test('작성 결과는 걸러서 저장하고 글쓰기 규칙과 형식 규칙�
 test('부서 발언은 걸러서 남기고, 형식 규칙을 함께 전달하며, 내 말은 그대로 둔다', async () => {
   const log = [];
   const room = { type: 'report', messages: [], issues: [], decisions: [] };
-  const agents = { reader: { async ask(req) { log.push(req); return '근거\u00B7결론 \u2014 앞에 \u{1F600}'; } } };
+  const agents = { editorial: { async ask(req) { log.push(req); return '근거\u00B7결론 \u2014 앞에 \u{1F600}'; } } };
   const m = new Meeting({ room, agents, save: async () => {}, emit: () => {}, rules: '표는 가로선만 쓴다' });
-  await m.userMessage('@독자 가\u00B7나');
+  await m.userMessage('@편집 가\u00B7나');
   await m.idle();
-  assert.deepEqual(room.messages.map(x => x.text), ['@독자 가\u00B7나', '근거, 결론, 앞에']);
+  assert.deepEqual(room.messages.map(x => x.text), ['@편집 가\u00B7나', '근거, 결론, 앞에']);
   assert.match(log[0].sources, /표는 가로선만/);
 });

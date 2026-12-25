@@ -68,3 +68,10 @@ test('드라이브 전체나 사용자 폴더, 없는 경로는 검수 대상으
 test('사용자 폴더와 다른 드라이브의 폴더는 그 이유로 거절하지 않는다', { skip: process.platform !== 'win32' }, async () => {
   await assert.rejects(checkFolder('Q:\\project'), /폴더가 없습니다/);
 });
+
+test('문서 검수는 PRD 끝의 형식 규칙을 검수 AI에게 함께 준다', async () => {
+  const markdown = `${PRD}\n\n### 문서 형식 규칙\n### 표\n표는 3개까지\n\n### 글쓰기 합격 기준\n- F-00-3 형식 규칙을 지킨다\n`;
+  const c = checker([]);
+  await verify({ markdown, checker: c, dir: '.', file: 'a.pdf' });
+  assert.match(c.calls[0].lines.join('\n'), /표는 3개까지/);
+});

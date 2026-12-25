@@ -53,9 +53,11 @@ export async function verify({ markdown, checker, dir, file, previous = [] }) {
   const where = file
     ? `완성 문서는 현재 폴더의 ${file} 이다. Read로 읽어 (PDF는 pages 없이 전체를 읽어). pass의 reason에는 근거가 있는 쪽이나 문단을 적어.`
     : '현재 폴더가 구현한 코드다. Glob, Grep, Read로 찾아 읽어. pass면 file(폴더 기준 상대 경로)과 line에 근거 위치를 적어.';
+  // 문서 검수는 PRD 끝에 붙은 형식 규칙 전문을 함께 본다
+  const rules = file && markdown.split('\n### 문서 형식 규칙\n')[1]?.split('\n### 글쓰기 합격 기준')[0];
   const failed = list.filter(c => before.get(c.id) === 'fail').map(c => c.id);
   const { results } = await checker.ask({
-    lines: ['[합격 기준]', ...list.map(c => `${c.id} ${c.text}`)],
+    lines: ['[합격 기준]', ...list.map(c => `${c.id} ${c.text}`), ...(rules ? ['[문서 형식 규칙]', rules] : [])],
     task: `${where}\n${RULES}${failed.length ? `\n지난번에 실패한 ${failed.join(', ')}부터 꼼꼼히 봐.` : ''}`,
     schema: SCHEMA, cwd: dir, tools: file ? 'Read' : 'Read,Glob,Grep', timeoutMs: 900_000,
   });

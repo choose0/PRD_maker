@@ -12,6 +12,8 @@ export const DOC_ITEMS = ['목적과 독자', '핵심 메시지', '제출 조건
 const callable = room => departmentsFor(room.type).filter(d => d !== 'research' || room.web !== false);
 // QA는 항상 마지막에 따로 부른다
 const pickable = room => callable(room).filter(d => d !== 'qa');
+// 형식 규칙 전문은 길어서 형식을 따지는 부서에만 준다 (작성자와 대조는 prd.js에서 받는다)
+const FORMAT_ROLES = ['editorial', 'design', 'qa'];
 const str = { type: 'string' };
 const list = items => ({ type: 'array', items });
 const obj = (title, properties, required) => ({ title, type: 'object', properties, required });
@@ -109,7 +111,7 @@ export class Meeting {
   async call(who, task, schema) {
     this.emit('typing', { from: who, on: true });
     try {
-      return await this.agents[who].ask({ lines: transcript(this.room), sources: [this.rules, sourceText(this.room)].filter(Boolean).join('\n\n'), task, schema });
+      return await this.agents[who].ask({ lines: transcript(this.room), sources: [FORMAT_ROLES.includes(who) && this.rules, sourceText(this.room)].filter(Boolean).join('\n\n'), task, schema });
     } finally {
       this.emit('typing', { from: who, on: false });
     }

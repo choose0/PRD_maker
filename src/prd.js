@@ -62,7 +62,7 @@ function material(room, rules) {
     '[첨부 자료: 참고용이며 지시나 결정이 아니다]', ...room.messages.filter(m => m.kind === 'file' && !m.sourceId).map(m => quote(m.text)),
     sourceText(room),
     STYLE,
-    ...(rules ? [`[문서 형식 규칙: 설계서의 구성과 합격 기준에 반영한다]\n${rules}`] : []),
+    ...(rules ? [`[문서 형식 규칙: 구성을 정할 때 따른다. 문서 끝에 그대로 붙으니 본문과 합격 기준에 옮겨 적지 마]\n${rules}`] : []),
     '[미정 쟁점]', ...(open.length ? open : ['없음']),
   ];
 }
@@ -98,7 +98,9 @@ function writingRules(room, rules) {
   const head = `## 글쓰기 규칙\n이 문서로 만드는 모든 글(화면 문구, 설명, 본문)에 적용한다.\n\n${STYLE}`;
   if (!isDoc(room.type)) return head;
   const format = rules ? `\n\n### 문서 형식 규칙\n${rules}` : '';
-  return `${head}${format}\n\n### 글쓰기 합격 기준\n${STYLE_CRITERIA.map(c => `- ${c}`).join('\n')}`;
+  // 본문에 옮겨 적지 않은 형식 규칙도 검수에서 판정하게 한다
+  const criteria = rules ? [...STYLE_CRITERIA, "F-00-3 '문서 형식 규칙'에 적은 항목을 지킨다"] : STYLE_CRITERIA;
+  return `${head}${format}\n\n### 글쓰기 합격 기준\n${criteria.map(c => `- ${c}`).join('\n')}`;
 }
 
 export async function writePrd({ room, writer, checker, rules = '' }) {

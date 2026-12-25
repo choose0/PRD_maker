@@ -72,3 +72,18 @@ test('PRD를 저장하면 경로를 돌려준다', async () => {
   const p = await s.savePrd(r.id, '# PRD');
   assert.equal(await readFile(p, 'utf8'), '# PRD');
 });
+
+test('읽는 중에 저장해도 실패하지 않는다', async () => {
+  const s = await fresh();
+  const r = await s.create('a');
+  r.messages.push({ text: 'x'.repeat(200_000) });
+  let stop = false;
+  const readers = Array.from({ length: 8 }, async () => { while (!stop) await s.list(); });
+  try {
+    for (let i = 0; i < 150; i++) await s.save({ ...r, title: 't' + i });
+  } finally {
+    stop = true;
+    await Promise.all(readers);
+  }
+  assert.equal((await s.load(r.id)).title, 't149');
+});

@@ -110,7 +110,7 @@ test('서버를 다시 만들어도 회의를 이어간다', async () => {
   const room = (await second.call('GET', `/api/rooms/${id}`)).body;
   const err = room.messages.at(-1);
   assert.equal(err.kind, 'error');
-  assert.ok(err.retry);
+  assert.ok(err.retry, JSON.stringify(room.messages.map(m => [m.from, m.kind, m.text])));
   await second.call('POST', `/api/rooms/${id}/retry`, { messageId: err.id });
   await second.until(id, r => !r.busy && r.messages.some(m => m.from === 'moderator' && m.kind === 'chat'));
   second.stop();

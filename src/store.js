@@ -6,6 +6,18 @@ import path from 'node:path';
 const KINDS = { '.txt': 'text', '.md': 'text', '.png': 'image', '.jpg': 'image', '.webp': 'image' };
 export const MAX_FILE = 10 * 1024 * 1024;
 
+// Windows는 누가 읽고 있는 파일 위로 옮기면 EPERM을 낸다. 잠깐 뒤 다시 시도한다.
+async function replace(from, to) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await rename(from, to);
+    } catch (e) {
+      if (attempt >= 50 || !['EPERM', 'EACCES', 'EBUSY'].includes(e.code)) throw e;
+      await new Promise(r => setTimeout(r, Math.min(attempt * 2, 50)));
+    }
+  }
+}
+
 export function createStore(rootDir) {
   const root = path.resolve(rootDir);
   const queues = new Map(); // 채팅방별로 쓰기를 줄 세운다
@@ -26,12 +38,13 @@ export function createStore(rootDir) {
     const data = JSON.stringify(room, null, 2); // 호출 시점의 내용을 저장
     return queue(room.id, async () => {
       await writeFile(file + '.tmp', data);
-      await rename(file + '.tmp', file); // 쓰다 꺼져도 원본은 남는다
+      await replace(file + '.tmp', file); // 쓰다 꺼져도 원본은 남는다
     });
   }
 
   async function load(id) {
-    return JSON.parse(await readFile(path.join(dir(id), 'room.json'), 'utf8'));
+    const file = path.join(dir(id), 'room.json');
+    return queue(id, async () => JSON.parse(await readFile(file, 'utf8'))); // 저장과 겹치지 않게
   }
 
   return {

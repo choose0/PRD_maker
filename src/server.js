@@ -183,7 +183,7 @@ export function createApp({ store, makeAgents: make = makeAgents, idleMs, onIdle
       return send(200, await readFile(path.join(HERE, '..', 'public', file)), type);
     }
     if (url.pathname === '/api/health') return send(200, { app: 'prd-maker' });
-    if (url.pathname === '/api/usage') return send(200, await usage());
+    if (url.pathname === '/api/usage') return send(200, await usage(url.searchParams.has('fresh')));
     if (url.pathname === '/api/alive') {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
       res.write(':\n\n');

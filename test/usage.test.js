@@ -31,6 +31,7 @@ test('1분 안에 다시 물으면 새로 읽지 않는다', async () => {
   assert.deepEqual([await get(), await get()], [1, 1]);
   now = 60_000;
   assert.equal(await get(), 2);
+  assert.equal(await get(true), 3); // 새로 고침은 시간을 기다리지 않는다
 });
 
 test('화면에 사용량을 내준다', async () => {

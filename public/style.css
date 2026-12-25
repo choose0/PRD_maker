@@ -131,6 +131,8 @@ body.dragging main { outline: 3px dashed var(--board); outline-offset: -6px; }
 
 #usage { display: flex; flex: none; flex-wrap: wrap; gap: 6px 36px; margin: 0; padding: 8px 24px; list-style: none; border-bottom: 1px solid var(--line); background: var(--tint); font-size: 14px; color: var(--sub); }
 #usage[hidden] { display: none; }
+#usage .refresh { margin-left: auto; }
+#usage button { min-height: 28px; padding: 2px 10px; font-size: 13px; }
 #usage li { display: flex; gap: 8px; align-items: center; white-space: nowrap; }
 #usage meter { width: 72px; height: 8px; appearance: none; }
 #usage meter::-webkit-meter-bar { height: 8px; border: 0; border-radius: 4px; background: var(--line); }

@@ -68,7 +68,7 @@ async function loadRooms() {
 }
 
 // 남은 사용량. 막대는 남은 양, 옆 글은 다시 채워지기까지 남은 시간
-let usage = [];
+let usage = [], refreshing = false;
 function until(at) {
   const min = Math.ceil((new Date(at) - Date.now()) / 60_000);
   if (min <= 0) return '곧 다시 참';
@@ -83,14 +83,16 @@ function renderUsage() {
     el('span', { text: u.label }),
     u.left !== null && el('meter', { min: 0, max: 100, value: u.left, ariaLabel: `${u.label} 남은 양` }),
     el('b', { text: u.left === null ? '값을 못 가져옴' : `${u.left}% 남음` }),
-    u.reset && el('small', { text: until(u.reset), title: new Date(u.reset).toLocaleString('ko-KR') }))));
+    u.reset && el('small', { text: until(u.reset), title: new Date(u.reset).toLocaleString('ko-KR') }))),
+    el('li', { class: 'refresh' }, el('button', { type: 'button', text: refreshing ? '읽는 중...' : '새로 고침', disabled: refreshing, onclick: () => loadUsage(true) })));
 }
 setInterval(renderUsage, 60_000);
 
-async function loadUsage() {
-  const list = await api('usage');
-  if (!list) return;
-  usage = list;
+async function loadUsage(fresh) {
+  if (fresh) { refreshing = true; renderUsage(); }
+  const list = await api(fresh ? 'usage?fresh=1' : 'usage');
+  if (fresh) refreshing = false;
+  if (list) usage = list;
   renderUsage();
 }
 

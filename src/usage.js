@@ -19,8 +19,8 @@ export function parseUsage({ claude, antigravity } = {}) {
 
 export function cached(read, ms, now = Date.now) {
   let at, value;
-  return () => {
-    if (at === undefined || now() - at >= ms) { at = now(); value = read(); }
+  return (force = false) => {
+    if (force || at === undefined || now() - at >= ms) { at = now(); value = read(); }
     return value;
   };
 }

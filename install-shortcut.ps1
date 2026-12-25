@@ -5,6 +5,6 @@ $link.TargetPath = 'powershell.exe'
 $link.Arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSScriptRoot\start.ps1`""
 $link.WorkingDirectory = $PSScriptRoot
 $link.WindowStyle = 7
-$link.IconLocation = 'imageres.dll,15'
+$link.IconLocation = "$PSScriptRoot\public\icon.ico"
 $link.Save()
 Write-Output "만들었습니다: $desktop\PRD 회의실.lnk"

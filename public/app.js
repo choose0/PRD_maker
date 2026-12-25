@@ -3,6 +3,8 @@ import { ROLES, DEPARTMENTS } from '/roles.js';
 const $ = s => document.querySelector(s);
 const COLORS = { moderator: '#33475b', planning: '#2f7d4f', design: '#a3336f', dev: '#2b6cb0', finance: '#b7791f', qa: '#c53030', legal: '#6b46c1' };
 const MODEL = { claude: 'Claude', gemini: 'Gemini' };
+const SHORT = { moderator: '진행', planning: '기획', design: '디자인', dev: '개발', finance: '재무', qa: 'QA', legal: '법무' };
+const STATUS = { open: '논의 중', decided: '결정', deferred: '나중에' };
 let room = null, source = null, alive = null;
 const expanded = new Set(), typing = new Set();
 
@@ -55,7 +57,9 @@ function openRoom(id) {
   $('#proposal').hidden = true;
   $('#decisions').hidden = true;
   $('#agenda').hidden = true;
+  $('#record').hidden = true;
   if (!id) {
+    $('#messages').replaceChildren(welcome());
     // 브라우저는 주소당 연결이 6개라 창마다 하나만 쓴다. 방을 열면 방 연결이 생존 신호를 겸한다
     alive = new EventSource('/api/alive');
     return loadRooms();
@@ -93,10 +97,35 @@ function bubble(m) {
     m.detail && el('button', { class: 'more', text: expanded.has(m.id) ? '접기' : '전체보기', onclick: () => { expanded.has(m.id) ? expanded.delete(m.id) : expanded.add(m.id); render(); } }));
   if (m.from === 'user') return el('div', { class: 'message user' }, box, el('time', { text: time(m.at) }));
   const role = ROLES[m.from];
-  const who = el('div', { class: 'who' }, el('b', { text: role.name }), el('small', { text: MODEL[role.ai] }), el('small', { text: time(m.at) }));
-  const node = el('div', { class: 'message' }, who, box);
+  const node = el('article', { class: 'message' }, badge(m.from),
+    el('div', {}, el('div', { class: 'who' }, el('b', { text: role.name }), el('small', { text: MODEL[role.ai] }), el('time', { text: time(m.at) })), box));
   node.style.setProperty('--c', COLORS[m.from]);
   return node;
+}
+
+function badge(key) {
+  const node = el('span', { class: 'badge', text: SHORT[key], ariaHidden: 'true' });
+  node.style.setProperty('--c', COLORS[key]);
+  return node;
+}
+
+// 채팅방이 없거나 아직 아무 말도 없을 때 보여주는 안내
+function welcome() {
+  const step = (title, text) => el('li', {}, el('b', { text: title }), el('span', { text }));
+  return el('div', { class: 'welcome' },
+    el('h3', { text: room ? '무엇을 만들고 싶으세요?' : '회의를 열어 볼까요?' }),
+    el('p', { text: room ? '한두 문장이면 충분합니다. 메모나 화면 캡처도 끌어다 놓을 수 있습니다.' : '왼쪽의 [+ 새 PRD]를 누르면 회의가 시작됩니다.' }),
+    el('ol', { class: 'steps' },
+      step('안건', '진행자가 한 번에 하나씩 꺼냅니다.'),
+      step('토론', '부서들이 각자 관점에서 따져 봅니다.'),
+      step('결정', '마지막 결정은 내가 합니다.')),
+    el('ul', { class: 'members' }, ...Object.keys(SHORT).map(k => el('li', {}, badge(k), el('span', { text: ROLES[k].name })))));
+}
+
+function renderRecord() {
+  $('#record').hidden = !room.issues.length;
+  $('#agenda-list').replaceChildren(...room.issues.map(i => el('li', { class: i.status },
+    el('span', { text: i.title }), el('em', { text: STATUS[i.status] }))));
 }
 
 function renderTyping() {
@@ -110,7 +139,8 @@ function render() {
   const atBottom = view.scrollHeight - view.scrollTop - view.clientHeight < 60 || view.dataset.room !== room.id;
   view.dataset.room = room.id;
   view.replaceChildren(...room.messages.map(bubble));
-  if (!room.messages.length) view.append(el('p', { class: 'empty', text: '어떤 것을 만들고 싶은지 이야기해 주세요. 메모나 화면 캡처도 올릴 수 있습니다.' }));
+  if (!room.messages.length) view.append(welcome());
+  renderRecord();
 
   $('#title').textContent = room.title;
   $('#composer').hidden = false;
@@ -130,7 +160,9 @@ function render() {
   $('#notice').hidden = !decisions.length;
   if (decisions.length) $('#notice').textContent = `결정 ${decisions.length}건 (최근: ${decisions.at(-1).text})`;
   else $('#decisions').hidden = true;
-  $('#decisions').replaceChildren(...decisions.map(d => el('li', { text: `${d.id} ${d.text}` })));
+  const items = () => decisions.map(d => el('li', {}, el('b', { text: d.id }), el('span', { text: d.text })));
+  $('#decisions').replaceChildren(...items());
+  $('#decision-list').replaceChildren(...(decisions.length ? items() : [el('li', { class: 'none', text: '아직 없습니다.' })]));
 
   const proposal = room.proposal;
   if (proposal && ($('#proposal').hidden || $('#proposal').dataset.issue !== proposal.issueId)) {
@@ -146,7 +178,7 @@ function render() {
   const open = room.issues.some(i => i.status === 'open');
   for (const b of document.querySelectorAll('#composer [data-decision]')) b.hidden = !!proposal || !open;
   renderTyping();
-  if (atBottom) view.scrollTop = view.scrollHeight;
+  if (atBottom) view.scrollTop = room.messages.length ? view.scrollHeight : 0;
 }
 
 async function send() {

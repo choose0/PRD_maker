@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>PRD 회의실</title>
   <link rel="stylesheet" href="/style.css">
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%231f3b34'/><path d='M7 9h18v11H15l-6 5v-5H7z' fill='%23fff'/></svg>">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231f3b34'/%3E%3Cpath d='M15 10h28l8 8v36H15z' fill='%23fff'/%3E%3Cpath d='M22 23h19M22 31h22M22 39h10' stroke='%231f3b34' stroke-width='4' stroke-linecap='round'/%3E%3Ccircle cx='43' cy='45' r='11' fill='%23b3261e'/%3E%3Cpath d='M38 45l4 4 7-8' fill='none' stroke='%23fff' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 </head>
 <body>
   <aside>
@@ -25,7 +25,6 @@
     <button id="notice" hidden></button>
     <ol id="decisions" hidden></ol>
     <section id="messages" aria-live="polite">
-      <p class="empty">[+ 새 PRD]를 누르고 만들고 싶은 것을 이야기해 주세요.</p>
     </section>
     <div id="typing"></div>
     <div id="proposal" hidden>
@@ -42,7 +41,7 @@
       <div id="mentions"></div>
       <textarea id="input" rows="2" placeholder="메시지 입력 (Enter 전송, Shift+Enter 줄바꿈)" aria-label="메시지"></textarea>
       <div class="actions">
-        <label class="button" title="텍스트나 이미지 첨부">📎 첨부<input id="file" type="file" multiple accept=".txt,.md,.png,.jpg,.webp" hidden></label>
+        <label class="button" title="텍스트나 이미지 첨부"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11l-8.5 8.5a5 5 0 01-7-7L13 4a3.5 3.5 0 015 5l-8.5 8.500a2 2 0 01-3-3L14 7"/></svg>첨부<input id="file" type="file" multiple accept=".txt,.md,.png,.jpg,.webp" hidden></label>
         <span class="spacer"></span>
         <button type="button" data-decision="defer">나중에</button>
         <button type="button" data-decision="propose">결정</button>
@@ -50,6 +49,12 @@
       </div>
     </form>
   </main>
+  <aside id="record" hidden aria-label="회의 기록">
+    <h3>안건</h3>
+    <ol id="agenda-list"></ol>
+    <h3>결정한 것</h3>
+    <ol id="decision-list"></ol>
+  </aside>
   <dialog id="prd">
     <pre id="prd-text"></pre>
     <div class="actions">

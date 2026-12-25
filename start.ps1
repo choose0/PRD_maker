@@ -21,4 +21,4 @@ if ((Get-PrdHealth) -ne 'prd-maker') {
 
 $edge = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe") |
   Where-Object { Test-Path $_ } | Select-Object -First 1
-if ($edge) { Start-Process $edge -ArgumentList "--app=$url", '--window-size=1100,760' } else { Start-Process $url }
+if ($edge) { Start-Process $edge -ArgumentList "--app=$url", '--window-size=1320,860' } else { Start-Process $url }

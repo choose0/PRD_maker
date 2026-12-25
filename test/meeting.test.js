@@ -294,3 +294,26 @@ test('[I-9] 끼어들어 QA가 빠진 쟁점은 결정 전에 QA를 먼저 거�
   assert.equal(t.froms().at(-1), 'qa');
   assert.ok(t.room.proposal);
 });
+
+test('문서 방은 문서 부서와 설계서 항목으로 진행한다', async () => {
+  const t = setup({ next: [issue('목차', ['editorial', 'reader'])] });
+  t.room.type = 'report';
+  for (const key of ['editorial', 'reader']) t.m.agents[key] = { async ask() { return `${key} 의견`; } };
+  await t.says('분기 보고서');
+  assert.deepEqual(t.froms(), ['user', 'editorial', 'reader', 'qa', 'moderator']);
+  const next = t.log.find(c => c.who === 'moderator' && c.schema.title === 'next');
+  assert.ok(next.schema.properties.departments.items.enum.includes('editorial'));
+  assert.ok(!next.schema.properties.departments.items.enum.includes('dev'));
+  assert.match(next.task, /목차/);
+});
+
+test('웹 검색을 끄면 자료조사팀을 부르지 않는다', async () => {
+  const t = setup({ next: [issue('기존 서비스', ['research', 'dev'])] });
+  t.room.web = false;
+  await t.says('앱');
+  assert.ok(!t.froms().includes('research'));
+  await t.says('@자료조사 찾아줘');
+  assert.ok(!t.froms().includes('research'));
+  const next = t.log.find(c => c.who === 'moderator' && c.schema.title === 'next');
+  assert.ok(!next.schema.properties.departments.items.enum.includes('research'));
+});

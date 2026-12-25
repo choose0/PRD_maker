@@ -11,7 +11,7 @@
   <aside>
     <h1>PRD 회의실</h1>
     <ul id="rooms"></ul>
-    <button id="new-room">+ 새 PRD</button>
+    <button id="new-room">+ 새 회의</button>
   </aside>
   <main>
     <header>
@@ -19,6 +19,8 @@
         <h2 id="title">회의를 시작해 주세요</h2>
         <p id="agenda" hidden></p>
       </div>
+      <label id="web" hidden title="자료조사팀이 웹에서 확인합니다"><input type="checkbox" id="web-check"> 웹 검색</label>
+      <button id="verify" hidden>검수</button>
       <button id="finish" hidden>PRD 만들기</button>
       <button id="view-prd" hidden>PRD 보기</button>
     </header>
@@ -41,7 +43,7 @@
       <div id="mentions"></div>
       <textarea id="input" rows="2" placeholder="메시지 입력 (Enter 전송, Shift+Enter 줄바꿈)" aria-label="메시지"></textarea>
       <div class="actions">
-        <label class="button" title="텍스트나 이미지 첨부"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11l-8.5 8.5a5 5 0 01-7-7L13 4a3.5 3.5 0 015 5l-8.5 8.500a2 2 0 01-3-3L14 7"/></svg>첨부<input id="file" type="file" multiple accept=".txt,.md,.png,.jpg,.webp" hidden></label>
+        <label class="button" title="텍스트, PDF, 이미지 첨부"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11l-8.5 8.5a5 5 0 01-7-7L13 4a3.5 3.5 0 015 5l-8.5 8.500a2 2 0 01-3-3L14 7"/></svg>첨부<input id="file" type="file" multiple accept=".txt,.md,.pdf,.png,.jpg,.webp" hidden></label>
         <span class="spacer"></span>
         <button type="button" data-decision="defer">나중에</button>
         <button type="button" data-decision="propose">결정</button>
@@ -61,6 +63,28 @@
       <button id="copy">복사</button>
       <button id="folder">폴더 열기</button>
       <button id="close-prd" class="primary">닫기</button>
+    </div>
+  </dialog>
+  <dialog id="types" aria-label="새 회의 종류">
+    <h3>무엇을 만드나요?</h3>
+    <div id="type-list"></div>
+    <div class="actions"><button id="close-types">취소</button></div>
+  </dialog>
+  <dialog id="check" aria-labelledby="check-title">
+    <h3 id="check-title">검수</h3>
+    <div id="check-body">
+      <p id="check-help"></p>
+      <form id="check-folder">
+        <input id="folder-path" placeholder="예: C:\Users\me\Desktop\my-app" aria-label="코드 폴더 경로">
+        <button class="primary">검수 시작</button>
+      </form>
+      <label class="button" id="check-doc">완성 문서 고르기<input id="doc-file" type="file" accept=".pdf,.txt,.md" hidden></label>
+      <p id="check-state" role="status"></p>
+      <ol id="results"></ol>
+    </div>
+    <div class="actions">
+      <button id="copy-fix">수정 요청 복사</button>
+      <button id="close-check" class="primary">닫기</button>
     </div>
   </dialog>
   <div id="toast" role="alert" hidden></div>

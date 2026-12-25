@@ -102,3 +102,20 @@ test('[m] 다음 줄의 결정 번호는 근거로 치지 않는다', () => {
   const bad = good.replace('근거: D-02', '근거: 미정\nD-02');
   assert.match(lintPrd(bad, room).join(), /F-01에 근거/);
 });
+
+test('문서 방은 작성 설계서 양식과 문서 종류를 작성자에게 준다', async () => {
+  const seen = [];
+  const writer = { async ask(req) { seen.push(req); return '# 설계서'; } };
+  const room = { type: 'slides', title: '발표', messages: [], issues: [], decisions: [] };
+  await writePrd({ room, writer, checker: { async ask() { return { problems: [] }; } } });
+  assert.match(seen[0].task, /작성 설계서/);
+  assert.match(seen[0].lines.join('\n'), /발표 자료/);
+});
+
+test('문서 방에 첨부가 있으면 조건의 근거를 첨부로 적을 수 있다', () => {
+  const md = '### F-01 분량\n근거: 첨부\n합격 기준:\n- F-01-1 두 쪽 이내';
+  const room = { type: 'assignment', issues: [], decisions: [], messages: [{ kind: 'file', from: 'system', text: '안내' }] };
+  assert.deepEqual(lintPrd(md, room), []);
+  assert.match(lintPrd(md, { ...room, messages: [] }).join(), /F-01/);
+  assert.match(lintPrd(md, { ...room, type: 'app' }).join(), /F-01/);
+});

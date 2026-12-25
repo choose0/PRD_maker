@@ -124,6 +124,28 @@ dialog .actions { padding: 10px 24px 0; border-top: 1px solid var(--line); justi
 #toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 9px 18px; border-radius: 8px; }
 body.dragging main { outline: 3px dashed var(--board); outline-offset: -6px; }
 
+#web { flex: none; font-size: 14.5px; color: var(--sub); white-space: nowrap; cursor: pointer; }
+dialog h3 { font-size: 20px; font-weight: 800; padding: 12px 24px; }
+#types { width: min(420px, 92vw); }
+#type-list { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 0 24px 16px; }
+#type-list button { padding-block: 16px; font-size: 16px; font-weight: 700; }
+#check-body { max-height: 70vh; overflow-y: auto; padding: 0 24px 14px; overflow-wrap: anywhere; }
+#check-help, #check-state { color: var(--sub); margin-bottom: 10px; }
+#check-state { margin-top: 10px; font-weight: 600; }
+#check-folder { display: flex; gap: 8px; }
+#check-folder input { flex: 1; min-width: 0; font: inherit; padding: 7px 12px; border: 1px solid var(--line); border-radius: 8px; }
+#check-doc { display: inline-block; }
+#results { list-style: none; padding: 0; }
+#results li { border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; margin-bottom: 8px; }
+.verdict { display: flex; gap: 8px; align-items: baseline; }
+.verdict em { font-style: normal; font-size: 13px; font-weight: 700; padding: 0 9px; border-radius: 10px; background: var(--tint); border: 1px solid var(--line); }
+.verdict small { color: var(--sub); }
+#results .pass em { background: var(--board); border-color: var(--board); color: #fff; }
+#results .fail em { background: var(--seal); border-color: var(--seal); color: #fff; }
+#results .why { font-size: 14.5px; color: var(--sub); }
+#results .actions { border: 0; padding: 0; justify-content: flex-start; }
+#results button[aria-pressed="true"] { background: var(--board); border-color: var(--board); color: #fff; }
+
 @media (min-width: 1050px) { main:has(+ #record:not([hidden])) :is(#notice, #decisions) { display: none; } }
 @media (max-width: 1049px) { #record { display: none; } }
 @media (max-width: 800px) {
@@ -131,6 +153,7 @@ body.dragging main { outline: 3px dashed var(--board); outline-offset: -6px; }
   header, #messages, #composer { padding-inline: 14px; }
   #proposal { margin-inline: 8px; }
   .steps { grid-template-columns: 1fr; }
+  header { flex-wrap: wrap; }
 }
 @media (max-height: 700px) { #proposal-text { height: 46px; } #proposal { padding-block: 8px; margin-bottom: 6px; } }
 @media (prefers-reduced-motion: reduce) { #typing::after { animation: none !important; } }

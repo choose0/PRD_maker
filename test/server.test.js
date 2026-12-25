@@ -214,3 +214,63 @@ test('화면 글꼴을 서버가 내려준다', async () => {
   assert.equal(Buffer.from(await res.arrayBuffer()).subarray(0, 4).toString(), 'wOF2');
   s.stop();
 });
+
+const CRITERIA = '# PRD\n- F-01-1 첫째\n- F-01-2 둘째\n';
+const seedPrd = async (s, id) => {
+  await s.store.savePrd(id, CRITERIA);
+  const room = await s.store.load(id);
+  await s.store.save({ ...room, hasPrd: true, phase: 'done' });
+};
+const verifier = calls => ({ close() {}, async ask(req) { calls.push(req); return { results: [{ id: 'F-01-1', status: 'fail', reason: '없음' }] }; } });
+
+test('방 종류를 골라 만들 수 있고 모르는 종류는 거절한다', async () => {
+  const s = await start();
+  const doc = await s.call('POST', '/api/rooms', { type: 'report' });
+  assert.deepEqual([doc.body.type, doc.body.title], ['report', '새 문서']);
+  assert.equal((await s.call('GET', '/api/rooms')).body[0].type, 'report');
+  assert.equal((await s.call('POST', '/api/rooms', { type: 'x' })).status, 400);
+  s.stop();
+});
+
+test('코드 폴더를 검수하고 내 표시를 저장한다', async () => {
+  const calls = [];
+  const s = await start({ verifier: verifier(calls) });
+  assert.equal((await s.call('POST', `/api/rooms/${await s.newRoom()}/verify`, { path: s.root })).status, 409); // PRD가 없다
+  const id = await s.newRoom();
+  await seedPrd(s, id);
+  assert.equal((await s.call('POST', `/api/rooms/${id}/verify`, { path: 'nowhere' })).status, 400);
+  assert.equal((await s.call('POST', `/api/rooms/${id}/verify`, { path: s.root })).status, 202);
+  await s.until(id, r => r.verify && !r.busy && !r.verifying);
+  await s.call('POST', `/api/rooms/${id}/verify-mark`, { id: 'F-01-2', mark: 'pass' });
+  const room = (await s.call('GET', `/api/rooms/${id}`)).body;
+  assert.deepEqual(room.verify.results.map(r => [r.status, r.mine ?? null]), [['fail', null], ['manual', 'pass']]);
+  assert.equal(calls[0].cwd, path.resolve(s.root));
+  s.stop();
+});
+
+test('문서 방은 파일을 검수하고 HWP는 PDF로 안내한다', async () => {
+  const calls = [];
+  const s = await start({ verifier: verifier(calls) });
+  const id = (await s.call('POST', '/api/rooms', { type: 'assignment' })).body.id;
+  await seedPrd(s, id);
+  const hwp = await s.call('POST', `/api/rooms/${id}/verify-file?name=a.hwp`, Buffer.from('x'));
+  assert.equal(hwp.status, 400);
+  assert.match(hwp.body.error, /PDF/);
+  assert.equal((await s.call('POST', `/api/rooms/${id}/verify-file?name=${encodeURIComponent('../과제.pdf')}`, Buffer.from('%PDF'))).status, 202);
+  const room = await s.until(id, r => r.verify && !r.busy && !r.verifying);
+  assert.equal(room.verify.target, '과제.pdf');
+  assert.equal(calls[0].cwd, path.join(s.store.dir(id), 'verify'));
+  assert.deepEqual(await readdir(calls[0].cwd), ['과제.pdf']);
+  s.stop();
+});
+
+test('PDF 첨부는 내용을 옮겨 적고, 웹 검색은 방마다 끈다', async () => {
+  const s = await start();
+  const id = await s.newRoom();
+  await s.call('POST', `/api/rooms/${id}/files?name=guide.pdf`, Buffer.from('%PDF'));
+  const room = await s.until(id, r => r.messages.length === 1 && !r.busy);
+  assert.match(room.messages[0].text, /빨간 화면 캡처/);
+  await s.call('POST', `/api/rooms/${id}/web`, { on: false });
+  assert.equal((await s.call('GET', `/api/rooms/${id}`)).body.web, false);
+  s.stop();
+});

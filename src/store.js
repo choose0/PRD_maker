@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile, readdir, rename } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 
-const KINDS = { '.txt': 'text', '.md': 'text', '.png': 'image', '.jpg': 'image', '.webp': 'image' };
+const KINDS = { '.txt': 'text', '.md': 'text', '.png': 'image', '.jpg': 'image', '.webp': 'image', '.pdf': 'pdf' };
 export const MAX_FILE = 10 * 1024 * 1024;
 
 // Windows는 누가 읽고 있는 파일 위로 옮기면 EPERM을 낸다. 잠깐 뒤 다시 시도한다.
@@ -50,9 +50,9 @@ export function createStore(rootDir) {
   return {
     dir, save, load,
 
-    async create(title) {
+    async create(title, type = 'app') {
       const room = {
-        id: randomUUID(), title, createdAt: new Date().toISOString(), phase: 'intake',
+        id: randomUUID(), type, title, createdAt: new Date().toISOString(), phase: 'intake',
         projectType: null, messages: [], issues: [], decisions: [], proposal: null, files: [],
       };
       await mkdir(path.join(dir(room.id), 'files'), { recursive: true });
@@ -67,14 +67,14 @@ export function createStore(rootDir) {
         && typeof r.createdAt === 'string' && Array.isArray(r.messages);
       return rooms.filter(valid)
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-        .map(r => ({ id: r.id, title: r.title, phase: r.phase, last: r.messages.at(-1)?.text ?? '' }));
+        .map(r => ({ id: r.id, type: r.type ?? 'app', title: r.title, phase: r.phase, last: r.messages.at(-1)?.text ?? '' }));
     },
 
     async addFile(id, name, buffer) {
       // 윈도우와 유닉스 구분자를 모두 잘라 파일 이름만 남긴다
       const base = String(name).split(/[\\/]/).pop().replace(/[<>:"|?*\x00-\x1f]/g, '_').slice(-80);
       const kind = KINDS[path.extname(base).toLowerCase()];
-      if (!kind) throw new Error('지원하지 않는 파일 형식입니다 (txt, md, png, jpg, webp)');
+      if (!kind) throw new Error('지원하지 않는 파일 형식입니다 (txt, md, pdf, png, jpg, webp). HWP·Word·PPT는 PDF로 저장해서 올려 주세요');
       if (buffer.length > MAX_FILE) throw new Error('파일은 10MB까지 올릴 수 있습니다');
       const files = path.join(dir(id), 'files');
       await mkdir(files, { recursive: true });

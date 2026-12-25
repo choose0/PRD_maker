@@ -11,21 +11,23 @@ export function classify(text) {
   return 'failed';
 }
 
-export function createClaude({ system, cwd, model, spawnFn = spawn }) {
+export function createClaude({ system, cwd, model, tools: own, timeoutMs: limit = 120_000, spawnFn = spawn }) {
   const running = new Set();
 
-  function ask({ lines, task, images = [], schema, timeoutMs = 120_000 }) {
+  function ask({ lines, task, images = [], schema, timeoutMs = limit, tools = own ?? (images.length ? 'Read' : ''), cwd: at = cwd }) {
     const args = [
       '-p', '--output-format', 'json', '--system-prompt', system, '--model', model,
       '--setting-sources', '', '--strict-mcp-config', '--disable-slash-commands', '--no-session-persistence',
-      '--tools', images.length ? 'Read' : '',
+      '--tools', tools,
     ];
+    // 웹 도구는 -p 모드에서 따로 허용해야 한다. 읽기 도구는 작업 폴더 안에서만 허용된다
+    if (tools.includes('Web')) args.push('--allowedTools', tools);
     if (schema) args.push('--json-schema', JSON.stringify(schema));
     const attach = images.length ? `\n첨부 이미지를 Read 도구로 읽고 참고해: ${images.join(', ')}` : '';
     const prompt = `${lines.join('\n')}\n\n[할 일]\n${task}${attach}`;
 
     return new Promise((resolve, reject) => {
-      const p = spawnFn('claude', args, { cwd, windowsHide: true });
+      const p = spawnFn('claude', args, { cwd: at, windowsHide: true });
       running.add(p);
       let out = '', err = '', timedOut = false;
       const timer = setTimeout(() => { timedOut = true; p.kill(); }, timeoutMs);

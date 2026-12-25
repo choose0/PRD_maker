@@ -129,6 +129,11 @@ dialog .actions { padding: 10px 24px 0; border-top: 1px solid var(--line); justi
 #toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 9px 18px; border-radius: 8px; }
 body.dragging main { outline: 3px dashed var(--board); outline-offset: -6px; }
 
+#usage { display: flex; flex: none; flex-wrap: wrap; justify-content: flex-start; gap: 4px 22px; width: 100%; padding: 6px 24px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: var(--tint); font-size: 14px; font-weight: normal; color: var(--sub); }
+#usage[hidden] { display: none; }
+#usage > span { display: flex; gap: 5px; align-items: baseline; }
+#usage b { color: var(--ink); }
+#usage .low, #usage .low b { color: var(--seal); }
 #web { flex: none; font-size: 14.5px; color: var(--sub); white-space: nowrap; cursor: pointer; }
 dialog h3 { font-size: 20px; font-weight: 800; padding: 12px 24px; }
 #types { width: min(420px, 92vw); }
@@ -178,7 +183,7 @@ button.danger { background: var(--seal); border-color: var(--seal); color: #fff;
 }
 @media (max-width: 800px) {
   aside:not(#record) { width: 184px; }
-  header, #messages, #composer { padding-inline: 14px; }
+  header, #usage, #messages, #composer { padding-inline: 14px; }
   #proposal { margin-inline: 8px; }
   .steps { grid-template-columns: 1fr; }
   header { flex-wrap: wrap; }

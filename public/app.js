@@ -67,7 +67,28 @@ async function loadRooms() {
       } })))));
 }
 
+// 남은 사용량. 누르면 다시 채워지는 시각을 함께 보여준다
+let usage = [], showReset = false;
+const when = at => new Date(at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+
+function renderUsage() {
+  $('#usage').hidden = !usage.length;
+  $('#usage').replaceChildren(...usage.map(u => el('span', { class: u.left !== null && u.left < 20 ? 'low' : '' },
+    el('span', { text: u.label }),
+    el('b', { text: u.left === null ? '확인 불가' : `${u.left}%` }),
+    showReset && u.reset && el('small', { text: `${when(u.reset)} 충전` }))));
+}
+
+async function loadUsage() {
+  const list = await api('usage');
+  if (!list) return;
+  usage = list;
+  renderUsage();
+}
+$('#usage').onclick = () => { showReset = !showReset; renderUsage(); };
+
 function openRoom(id) {
+  loadUsage();
   source?.close();
   alive?.close();
   alive = null;
@@ -100,6 +121,7 @@ function openRoom(id) {
   source.addEventListener('typing', e => {
     const { from, on } = JSON.parse(e.data);
     on ? typing.add(from) : typing.delete(from);
+    if (!on) loadUsage();
     renderTyping();
   });
 }

@@ -13,6 +13,7 @@ import { createGemini } from './ai/gemini.js';
 import { rolesFor, isDoc, TYPES, MODELS } from './roles.js';
 import { STYLE, plain } from './style.js';
 import { loadRules, referenceFiles } from './rules.js';
+import { readUsage, cached } from './usage.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PORT = 4317;
@@ -64,7 +65,7 @@ const json = async req => {
 };
 
 export function createApp({ store, makeAgents: make = makeAgents, idleMs, onIdle, rulesFile,
-  openFolder = dir => spawn('explorer.exe', [dir]) }) {
+  openFolder = dir => spawn('explorer.exe', [dir]), usage = async () => [] }) {
   const rooms = new Map(); // id → Promise<{meeting, agents, clients}>
   const windows = new Set(); // 열려 있는 창마다 하나
 
@@ -182,6 +183,7 @@ export function createApp({ store, makeAgents: make = makeAgents, idleMs, onIdle
       return send(200, await readFile(path.join(HERE, '..', 'public', file)), type);
     }
     if (url.pathname === '/api/health') return send(200, { app: 'prd-maker' });
+    if (url.pathname === '/api/usage') return send(200, await usage());
     if (url.pathname === '/api/alive') {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
       res.write(':\n\n');
@@ -319,7 +321,7 @@ export function createApp({ store, makeAgents: make = makeAgents, idleMs, onIdle
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const store = createStore(path.join(HERE, '..', 'data'));
-  const app = createApp({ store, idleMs: 60_000, onIdle: () => process.exit(0), rulesFile: path.join(HERE, '..', 'data', 'rules.json') });
+  const app = createApp({ store, idleMs: 60_000, onIdle: () => process.exit(0), usage: cached(readUsage, 60_000), rulesFile: path.join(HERE, '..', 'data', 'rules.json') });
   app.on('error', e => { console.error(`서버를 열 수 없습니다: ${e.message}`); process.exit(1); });
   app.listen(PORT, '127.0.0.1', () => console.log(`http://127.0.0.1:${PORT}`));
 }

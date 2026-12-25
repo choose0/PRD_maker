@@ -11,7 +11,7 @@ import { verify, checkFolder } from './verify.js';
 import { createClaude } from './ai/claude.js';
 import { createGemini } from './ai/gemini.js';
 import { rolesFor, isDoc, TYPES, MODELS } from './roles.js';
-import { STYLE, plain, loadRules, referenceFile } from './style.js';
+import { STYLE, plain, loadRules, referenceFiles } from './style.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PORT = 4317;
@@ -74,7 +74,7 @@ export function createApp({ store, makeAgents: make = makeAgents, idleMs, onIdle
         const emit = (type, data) => clients.forEach(res => res.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`));
         const agents = make(store.dir(id), room.type);
         const rules = rulesFile ? await loadRules(rulesFile, room.type) : '';
-        const reference = rulesFile ? await referenceFile(rulesFile, room.type) : '';
+        const reference = rulesFile ? await referenceFiles(rulesFile, room.type) : [];
         const meeting = new Meeting({ room, agents, emit, rules, save: r => store.save(r) });
         if (room.verifying) room.verifying = false;
         if (room.busy) { // 지난번 실행이 답변 도중 꺼졌다

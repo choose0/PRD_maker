@@ -1,0 +1,11 @@
+{
+  "name": "prd-maker",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test",
+    "start": "node src/server.js",
+    "live": "node test/live.js"
+  }
+}

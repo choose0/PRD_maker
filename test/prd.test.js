@@ -103,12 +103,12 @@ test('[m] 다음 줄의 결정 번호는 근거로 치지 않는다', () => {
   assert.match(lintPrd(bad, room).join(), /F-01에 근거/);
 });
 
-test('문서 방은 작성 설계서 양식과 문서 종류를 작성자에게 준다', async () => {
+test('문서 방은 작성 PRD 양식과 문서 종류를 작성자에게 준다', async () => {
   const seen = [];
   const writer = { async ask(req) { seen.push(req); return '# 설계서'; } };
   const room = { type: 'slides', title: '발표', messages: [], issues: [], decisions: [] };
   await writePrd({ room, writer, checker: { async ask() { return { problems: [] }; } } });
-  assert.match(seen[0].task, /작성 설계서/);
+  assert.match(seen[0].task, /작성 PRD/);
   assert.match(seen[0].lines.join('\n'), /발표 자료/);
 });
 

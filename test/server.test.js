@@ -14,6 +14,7 @@ const fakeAgents = (over = {}) => () => {
       return { next: { action: 'issue', title: '노쇼', departments: ['dev'], text: '', missing: ['비용'] }, summary: { text: '어떻게?' }, decision: { text: '결정', supersedes: '' }, review: { rebuttals: [] } }[schema.title];
     } },
     planning: say('기획'), design: say('디자인'), dev: say('개발 의견'), finance: say('재무'), qa: say('QA'), legal: say('법무'),
+    decider: { close() {}, async ask() { return '{"text":"결정","supersedes":""}'; } },
     describer: say('빨간 화면 캡처'), writer: say('# PRD'), checker: { close() {}, async ask() { return { problems: [] }; } },
     ...over,
   };
@@ -330,5 +331,22 @@ test('화면이 불러오는 모든 모듈을 내주고, 그 안에 Node 전용 
   };
   await load(new URL('/app.js', s.base));
   assert.ok(seen.size > 1);
+  s.stop();
+});
+
+test('작성 중에 취소하면 AI를 멈추고 아무것도 저장하지 않는다', async () => {
+  let stop, drafts = 0;
+  const writer = { ask: () => { drafts++; return new Promise((_, reject) => { stop = () => reject(new Error('끊김')); }); }, close: () => stop?.() };
+  const s = await start({ writer });
+  const id = await s.newRoom();
+  await s.call('POST', `/api/rooms/${id}/message`, { text: '앱' });
+  await s.until(id, r => r.issues.length && !r.busy);
+  await s.call('POST', `/api/rooms/${id}/finish`);
+  await s.until(id, () => drafts === 1);
+  assert.equal((await s.call('POST', `/api/rooms/${id}/cancel`)).status, 202);
+  const room = await s.until(id, r => r.phase !== 'writing' && !r.busy);
+  assert.deepEqual([room.phase, !!room.hasPrd, drafts], ['meeting', false, 1]);
+  assert.match(room.messages.at(-1).text, /취소/);
+  assert.equal((await s.call('GET', `/api/rooms/${id}/prd`)).status, 404);
   s.stop();
 });

@@ -9,6 +9,9 @@ const SETTINGS = JSON.stringify({
   permissions: { deny: ['read_file(*)', 'write_file(*)', 'command(*)', 'read_url(*)', 'execute_url(*)', 'mcp(*)'] },
 });
 
+// Gemini는 형식을 강제할 수 없어 글 속의 JSON을 꺼낸다
+export const readJson = answer => typeof answer === 'string' ? JSON.parse(answer.slice(answer.indexOf('{'), answer.lastIndexOf('}') + 1)) : answer;
+
 export function createGemini({ system, cwd, model, spawnFn = spawn }) {
   let session = null; // { proc, sent, pending }
   let chain = Promise.resolve();

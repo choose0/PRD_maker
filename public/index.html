@@ -9,7 +9,7 @@
 </head>
 <body>
   <aside>
-    <h1>PRD 회의실</h1>
+    <h1><button type="button" id="home" title="첫 화면으로">PRD 회의실</button></h1>
     <ul id="rooms"></ul>
     <button id="new-room">+ 새 회의</button>
   </aside>
@@ -21,9 +21,10 @@
       </div>
       <button id="sources-toggle" hidden aria-expanded="false">자료</button>
       <label id="web" hidden title="자료조사팀이 웹에서 확인합니다"><input type="checkbox" id="web-check"> 웹 검색</label>
-      <button id="verify" hidden>검수</button>
       <button id="finish" hidden>PRD 만들기</button>
+      <button id="cancel" hidden>작성 취소</button>
       <button id="view-prd" hidden>PRD 보기</button>
+      <button id="verify" hidden>결과물 검수</button>
     </header>
     <ul id="usage" hidden aria-label="남은 사용량"></ul>
     <button id="notice" hidden aria-expanded="false"></button>
@@ -45,7 +46,6 @@
       <div id="mentions"></div>
       <textarea id="input" rows="2" placeholder="메시지 입력 (Enter 전송, Shift+Enter 줄바꿈)" aria-label="메시지"></textarea>
       <div class="actions">
-        <label class="button" title="텍스트, PDF, 이미지 첨부"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11l-8.5 8.5a5 5 0 01-7-7L13 4a3.5 3.5 0 015 5l-8.5 8.500a2 2 0 01-3-3L14 7"/></svg>첨부<input id="file" type="file" multiple accept=".txt,.md,.pdf,.png,.jpg,.webp" hidden></label>
         <span class="spacer"></span>
         <button type="button" data-decision="defer">나중에</button>
         <button type="button" data-decision="propose">결정</button>
@@ -54,12 +54,14 @@
     </form>
   </main>
   <aside id="record" hidden aria-label="회의 기록">
+    <div id="check-card">
+      <h3>검수</h3>
+      <p id="check-summary"></p>
+      <button id="verify-side" class="primary">결과물 검수하기</button>
+    </div>
     <h3>자료</h3>
     <ul id="source-list"></ul>
-    <form id="source-form">
-      <textarea id="source-text" rows="2" placeholder="링크나 메모 넣기" aria-label="자료로 넣을 링크나 메모"></textarea>
-      <button>자료에 추가</button>
-    </form>
+    <button id="open-add" data-add>+ 파일, 링크, 메모 추가</button>
     <h3>안건</h3>
     <ol id="agenda-list"></ol>
     <h3>결정한 것</h3>
@@ -68,7 +70,7 @@
   <dialog id="prd">
     <div id="prd-text"></div>
     <div class="actions">
-      <button id="save-as">다른 이름으로 저장</button>
+      <button id="save-as">저장</button>
       <button id="copy">복사</button>
       <button id="folder">폴더 열기</button>
       <button id="close-prd" class="primary">닫기</button>
@@ -78,6 +80,24 @@
     <h3>무엇을 만드나요?</h3>
     <div id="type-list"></div>
     <div class="actions"><button id="close-types">취소</button></div>
+  </dialog>
+  <dialog id="add" aria-labelledby="add-title">
+    <h3 id="add-title">자료 추가</h3>
+    <div id="add-body">
+      <label class="button pick"><b>내 컴퓨터에서 파일 고르기</b><span>여기로 끌어다 놓거나 캡처를 붙여넣어도 됩니다. 텍스트, PDF, 이미지</span><input id="file" type="file" multiple accept=".txt,.md,.pdf,.png,.jpg,.webp" hidden></label>
+      <form id="link-form">
+        <label for="link-text">링크</label>
+        <div class="row"><input id="link-text" placeholder="주소를 붙여넣고 Enter"><button>넣기</button></div>
+        <small id="link-off" hidden>링크를 읽으려면 웹 검색을 켜 주세요.</small>
+      </form>
+      <form id="source-form">
+        <label for="source-text">메모</label>
+        <textarea id="source-text" rows="3" placeholder="참고할 내용을 적거나 붙여넣기"></textarea>
+        <button>메모 넣기</button>
+      </form>
+      <p id="add-state" role="status"></p>
+    </div>
+    <div class="actions"><button id="close-add" class="primary">닫기</button></div>
   </dialog>
   <dialog id="check" aria-labelledby="check-title">
     <h3 id="check-title">검수</h3>
@@ -109,7 +129,7 @@
     <p id="remove-text"></p>
     <div class="actions"><button id="close-remove">취소</button><button id="do-remove" class="danger">삭제</button></div>
   </dialog>
-  <div id="toast" role="alert" hidden></div>
+  <div id="toast" role="alert" popover="manual"></div>
   <script type="module" src="/app.js"></script>
 </body>
 </html>

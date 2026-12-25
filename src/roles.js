@@ -1,7 +1,7 @@
 // 부서 구성과 모델. 모델을 바꾸려면 MODELS만 고치면 된다. 화면도 이 파일을 함께 쓴다.
 import { STYLE } from './style.js';
 
-export const MODELS = { claude: 'sonnet', check: 'opus', gemini: 'gemini-4-neon-low', writer: 'gemini-4-neon-high' };
+export const MODELS = { claude: 'sonnet', check: 'opus', gemini: 'gemini-4-neon-low', writer: 'gemini-4-neon-high', verify: 'gemini-4-neon-high' };
 
 export const TYPES = { app: '앱/프로그램', report: '보고서', assignment: '학교 과제', slides: '발표 자료' };
 export const isDoc = type => !!type && type !== 'app';

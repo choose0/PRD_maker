@@ -19,6 +19,11 @@ function setup({ next = [issue()], review = [], decision = [], dept = {} } = {})
     if (kind === 'summary') return { text: '어떻게 할까요?' };
     return decision.shift() ?? { text: '경고만 준다', supersedes: '' };
   } } };
+  // 결정문은 Gemini가 쓴다
+  agents.decider = { async ask(req) {
+    log.push({ who: 'decider', ...req });
+    return decision.shift() ?? { text: '경고만 준다', supersedes: '' };
+  } };
   for (const key of DEPARTMENTS) agents[key] = { async ask(req) {
     log.push({ who: key, ...req });
     return dept[key] ? dept[key](req) : `${key} 의견\n---\n${key} 근거`;
@@ -191,7 +196,7 @@ test('열린 쟁점이 있으면 결정하기 전에는 다음 쟁점이나 마�
   await t.says('앱');
   await t.says('첫 번째 안이 좋아');
   const task = t.log.filter(c => c.schema?.title === 'next').at(-1);
-  assert.deepEqual(task.schema.properties.action.enum, ['consult', 'choices']);
+  assert.deepEqual(task.schema.properties.action.enum, ['consult', 'choices', 'redebate']);
   assert.deepEqual(t.room.issues.map(i => i.title), ['a']);
 });
 
@@ -250,8 +255,8 @@ test('[I-3] 결정문을 만드는 동안 미루면 카드가 뜨지 않는다',
   const t = setup({ next: [issue('a'), issue('b')] });
   await t.says('앱');
   let release;
-  const real = t.m.agents.moderator;
-  t.m.agents.moderator = { ask: r => r.schema.title === 'decision' ? new Promise(res => { release = () => res({ decided: true, text: '늦음', supersedes: '' }); }) : real.ask(r) };
+  const real = t.m.agents.decider;
+  t.m.agents.decider = { ask: r => r.schema.title === 'decision' ? new Promise(res => { release = () => res({ decided: true, text: '늦음', supersedes: '' }); }) : real.ask(r) };
   await t.m.requestDecision(); await tick();
   await t.m.defer();
   release(); await t.m.idle();
@@ -367,4 +372,55 @@ test('규칙 파일이 없으면 등록 안내를 붙이지 않는다', async ()
   const t = setup();
   await t.says('앱');
   for (const c of t.log) assert.doesNotMatch(c.task, /이미 등록/);
+});
+
+const redebate = (title = '', departments = []) => ({ action: 'redebate', text: '', title, departments, missing: [] });
+
+test('결정 전에 방향을 뒤집으면 같은 쟁점을 다시 토론하고 옛 결정 카드는 버린다', async () => {
+  const t = setup({ next: [issue(), redebate()] });
+  await t.says('앱');
+  await t.m.requestDecision(); await t.m.idle();
+  const before = t.froms().length;
+  await t.says('2세대부터로 바꾸자');
+  assert.deepEqual(t.froms().slice(before), ['user', 'planning', 'finance', 'qa', 'moderator']);
+  assert.equal(t.room.proposal, null);
+  assert.deepEqual(t.room.issues.map(i => [i.title, i.status]), [['노쇼', 'open']]);
+});
+
+test('다른 쟁점 중에 확정한 결정을 뒤집으면 지금 쟁점은 미루고 그 쟁점을 다시 토론한다', async () => {
+  const t = setup({ next: [issue(), issue('알림'), redebate('노쇼', ['dev', 'finance'])] });
+  await t.says('앱');
+  await t.m.requestDecision(); await t.m.idle();
+  await t.m.confirmDecision(true); await t.m.idle();
+  const before = t.froms().length;
+  await t.says('노쇼 결정 뒤집자');
+  assert.deepEqual(t.froms().slice(before), ['user', 'dev', 'finance', 'qa', 'moderator']);
+  assert.deepEqual(t.room.issues.map(i => [i.title, i.status]), [['노쇼', 'decided'], ['알림', 'deferred'], ['노쇼', 'open']]);
+});
+
+test('진행자에게 방향을 뒤집으면 다시 토론하라고 알린다', async () => {
+  const t = setup();
+  await t.says('앱');
+  await t.says('바꾸자');
+  const task = t.log.filter(c => c.schema?.title === 'next').at(-1).task;
+  assert.match(task, /뒤집.*redebate/s);
+});
+
+test('안건 말풍선은 어느 안건인지 번호로 구분할 수 있게 issueId를 남긴다', async () => {
+  const t = setup({ next: [issue(), issue('알림'), redebate('노쇼')] });
+  await t.says('앱');
+  await t.m.requestDecision(); await t.m.idle();
+  await t.m.confirmDecision(true); await t.m.idle();
+  await t.says('노쇼 결정 뒤집자');
+  assert.deepEqual(t.room.messages.filter(x => x.kind === 'issue').map(x => x.issueId), t.room.issues.map(i => i.id));
+});
+
+test('결정문은 Gemini 서기가 쓰고 글로 온 JSON도 읽는다', async () => {
+  const t = setup({ decision: ['알겠습니다.\n```json\n{"decided": true, "text": "1세대부터 다룬다", "supersedes": ""}\n```'] });
+  await t.says('앱');
+  await t.m.requestDecision(); await t.m.idle();
+  assert.equal(t.room.proposal.text, '1세대부터 다룬다');
+  const call = t.log.find(c => c.schema?.title === 'decision');
+  assert.equal(call.who, 'decider');
+  assert.match(call.task, /JSON/);
 });

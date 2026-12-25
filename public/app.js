@@ -7,7 +7,6 @@ const SHORT = { moderator: '진행', planning: '기획', design: '디자인', de
 const VERDICT = { pass: '통과', fail: '실패', manual: '직접 확인' };
 // 방 종류에 따라 부서와 결과물 이름이 다르다
 const roles = () => rolesFor(room?.type);
-const paper = () => isDoc(room?.type) ? '설계서' : 'PRD';
 const STATUS = { open: '논의 중', decided: '결정', deferred: '나중에' };
 let room = null, source = null, alive = null, prdText = '';
 const expanded = new Set(), typing = new Set();
@@ -25,10 +24,12 @@ function el(tag, props = {}, ...children) {
 }
 
 function toast(message) {
-  $('#toast').textContent = message;
-  $('#toast').hidden = false;
+  const box = $('#toast'); // popover라서 열린 창 위에도 보인다
+  box.textContent = message;
+  if (box.matches(':popover-open')) box.hidePopover();
+  box.showPopover();
   clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => { $('#toast').hidden = true; }, 4000);
+  toast.timer = setTimeout(() => box.hidePopover(), 4000);
 }
 
 async function api(path, options) {
@@ -105,13 +106,21 @@ function openRoom(id) {
   alive = null;
   room = null; typing.clear(); expanded.clear();
   // 이전 방의 결정 카드와 목록이 남지 않게 비운다
+  if (!id) {
+    $('#title').textContent = '회의를 시작해 주세요';
+    $('#typing').textContent = '';
+    for (const sel of ['#composer', '#notice', '#finish', '#cancel', '#view-prd']) $(sel).hidden = true;
+  }
+  $('#cancel').hidden = true;
   $('#proposal').hidden = true;
   $('#decisions').hidden = true;
   $('#agenda').hidden = true;
   $('#record').hidden = true;
   for (const id of ['#web', '#verify', '#sources-toggle']) $(id).hidden = true;
   $('#record').classList.remove('open');
-  $('#source-text').value = '';
+  $('#source-text').value = $('#link-text').value = '';
+  $('#add-state').textContent = '';
+  $('#add').close();
   $('#check').close();
   $('#folder-path').value = '';
   if (!id) {
@@ -142,7 +151,7 @@ const time = at => new Date(at).toLocaleTimeString('ko-KR', { hour: 'numeric', m
 function bubble(m) {
   if (m.kind !== 'chat') {
     const retry = m.retry && el('button', { text: '다시 시도', onclick: () => post('retry', { messageId: m.id }) });
-    const no = m.kind === 'issue' ? room.issues.findIndex(i => i.title === m.text) + 1 : 0;
+    const no = m.kind === 'issue' ? room.issues.findIndex(i => m.issueId ? i.id === m.issueId : i.title === m.text) + 1 : 0;
     const decided = m.kind === 'system' && /^결정 D-\d/.test(m.text) ? ' decided' : '';
     return el('div', { class: `center ${m.kind}${decided}` }, el('span', { text: no ? `안건 ${no}. ${m.text}` : m.text }), retry);
   }
@@ -177,7 +186,8 @@ function welcome() {
     el('ol', { class: 'steps' },
       step('안건', '진행자가 한 번에 하나씩 꺼냅니다.'),
       step('토론', '부서들이 각자 관점에서 따져 봅니다.'),
-      step('결정', '마지막 결정은 내가 합니다.')),
+      step('결정', '마지막 결정은 내가 합니다.'),
+      step('검수', '완성한 결과물을 합격 기준과 대조합니다.')),
     el('div', { class: 'attendees' },
       el('div', { class: 'stack' }, ...keys.map(badge)),
       el('p', { text: keys.map(k => roles()[k].name).join(', ') }))));
@@ -189,7 +199,7 @@ function renderRecord() {
   $('#sources-toggle').hidden = false;
   $('#sources-toggle').textContent = sources.length ? `자료 ${sources.length}` : '자료';
   const none = text => [el('li', { class: 'none', text })];
-  $('#source-list').replaceChildren(...(sources.length ? sources.map(sourceItem) : none('첨부, 조사 결과, 링크가 여기에 쌓입니다. 체크한 자료는 모두가 참고합니다.')));
+  $('#source-list').replaceChildren(...(sources.length ? sources.map(sourceItem) : none('파일, 링크, 메모, 조사 결과가 여기에 쌓입니다. 체크한 자료는 모두가 참고합니다.')));
   $('#agenda-list').replaceChildren(...(room.issues.length ? room.issues.map(i => el('li', { class: i.status },
     el('span', { text: i.title }), el('em', { text: STATUS[i.status] }))) : none('아직 없습니다.')));
 }
@@ -227,17 +237,17 @@ function render() {
   if (current >= 0) $('#agenda').textContent = `지금 안건 ${current + 1}. ${room.issues[current].title}`;
   $('#finish').hidden = !room.issues.length;
   $('#finish').disabled = room.phase === 'writing';
-  $('#finish').textContent = room.phase === 'writing' ? `${paper()} 작성 중...` : `${paper()} 만들기`;
+  $('#finish').textContent = room.phase === 'writing' ? 'PRD 작성 중...' : 'PRD 만들기';
+  $('#cancel').hidden = room.phase !== 'writing';
   $('#view-prd').hidden = !room.hasPrd;
-  $('#view-prd').textContent = room.phase === 'done' ? `${paper()} 보기` : `${paper()} 보기 (이전 버전)`;
-  $('#verify').hidden = !room.hasPrd;
-  $('#verify').textContent = room.verifying ? '검수 중...' : '검수';
+  $('#view-prd').textContent = room.phase === 'done' ? 'PRD 보기' : 'PRD 보기 (이전 버전)';
+  renderVerifyEntry();
   $('#web').hidden = false;
   $('#web-check').checked = room.web !== false;
   if ($('#mentions').dataset.room !== room.id + room.web) renderMentions();
   renderCheck();
   const writing = room.phase === 'writing';
-  for (const node of document.querySelectorAll('#composer button, #composer textarea, #composer input, #proposal button, #record input, #record textarea, #source-form button, .drop')) node.disabled = writing;
+  for (const node of document.querySelectorAll('#composer button, #composer textarea, #composer input, #proposal button, #record input, #open-add, .drop')) node.disabled = writing;
 
   const replaced = new Set(room.decisions.map(d => d.supersedes).filter(Boolean));
   const decisions = room.decisions.filter(d => !replaced.has(d.id));
@@ -275,12 +285,28 @@ function renderMentions() {
 
 const verdict = r => r.mine ?? r.status;
 
+// 검수는 머리의 버튼과 기록 판의 카드 두 곳에서 상태를 보여준다
+function renderVerifyEntry() {
+  const results = room.verify?.results ?? [];
+  const failed = results.filter(r => verdict(r) === 'fail').length;
+  const label = room.verifying ? '검수 중...' : failed ? `결과물 검수 (실패 ${failed})` : '결과물 검수';
+  $('#verify').hidden = !room.issues.length;
+  $('#verify').textContent = label;
+  $('#verify').disabled = $('#verify-side').disabled = !room.hasPrd;
+  $('#verify').title = room.hasPrd ? '' : `PRD를 만든 뒤 검수할 수 있습니다`;
+  const count = s => results.filter(r => verdict(r) === s).length;
+  $('#check-summary').textContent = !room.hasPrd ? `PRD를 만들면, 그걸로 만든 결과물이 기준대로인지 확인합니다.`
+    : room.verifying ? '검수 중입니다.'
+    : results.length ? `통과 ${count('pass')}, 실패 ${failed}, 직접 확인 ${count('manual')}`
+    : '아직 검수하지 않았습니다.';
+}
+
 function renderCheck() {
   const doc = isDoc(room.type);
   const results = room.verify?.results ?? [];
   $('#check-help').textContent = doc
-    ? '완성한 문서를 고르면 설계서의 합격 기준과 하나씩 대조합니다. HWP, Word, PPT는 PDF로 저장해서 올려 주세요.'
-    : '구현한 코드 폴더의 경로를 넣으면 합격 기준과 하나씩 대조합니다. 코드는 읽기만 하고 실행하지 않습니다.';
+    ? '완성한 문서를 고르면 PRD의 합격 기준과 하나씩 대조합니다. Claude와 Gemini가 함께 확인합니다. HWP, Word, PPT는 PDF로 저장해서 올려 주세요.'
+    : '구현한 코드 폴더의 경로를 넣으면 합격 기준과 하나씩 대조합니다. 코드는 읽기만 하고 실행하지 않습니다. Claude와 Gemini가 함께 확인하므로 코드 내용이 Anthropic과 Google에 전송됩니다.';
   $('#check-folder').hidden = doc;
   $('#check-doc').hidden = !doc;
   for (const node of document.querySelectorAll('#check-folder button, #doc-file')) node.disabled = !!room.verifying;
@@ -302,19 +328,29 @@ function renderCheck() {
 function fixRequest() {
   const lines = room.verify.results.filter(r => verdict(r) === 'fail')
     .map(r => `- ${r.id} ${r.text}\n  문제: ${r.mine ? '직접 확인에서 실패' : r.reason}`);
-  return `${paper()}의 아래 합격 기준이 충족되지 않았습니다. 이 항목만 고쳐 주세요.\n\n${lines.join('\n')}\n`;
+  return `PRD의 아래 합격 기준이 충족되지 않았습니다. 이 항목만 고쳐 주세요.\n\n${lines.join('\n')}\n`;
 }
 
 // PRD 보기용 최소 표시: 제목, 목록, 인용만. 글은 textContent로 넣는다
 function markdown(text) {
-  return text.split(/\r?\n/).filter(line => line.trim()).map(line => {
+  const nodes = [];
+  let quoted = null; // 이어지는 인용 줄은 상자 하나로 묶는다
+  for (const line of text.split(/\r?\n/)) {
     const plain = line.replace(/\*\*/g, '');
+    const quote = plain.match(/^> ?(.*)/);
+    if (quote) {
+      if (!quoted) nodes.push(quoted = el('blockquote'));
+      if (quote[1]) quoted.append(el('p', { text: quote[1] }));
+      continue;
+    }
+    quoted = null;
+    if (!plain.trim()) continue;
     const head = plain.match(/^(#{1,4}) +(.*)/);
-    if (head) return el(`h${Math.min(head[1].length + 1, 4)}`, { text: head[2] });
-    if (plain.startsWith('> ')) return el('blockquote', { text: plain.slice(2) });
     const item = plain.match(/^\s*- +(.*)/);
-    return item ? el('p', { class: 'li', text: item[1] }) : el('p', { text: plain });
-  });
+    nodes.push(head ? el(`h${Math.min(head[1].length + 1, 4)}`, { text: head[2] })
+      : item ? el('p', { class: 'li', text: item[1] }) : el('p', { text: plain }));
+  }
+  return nodes;
 }
 
 async function send() {
@@ -325,11 +361,17 @@ async function send() {
   if (!await post('message', { text })) input.value = text;
 }
 
+// 창이 열려 있으면 창 안에, 아니면 알림으로
+function added(name) {
+  if ($('#add').open) $('#add-state').textContent = `${name} 넣었습니다.`;
+  else toast(`${name} 넣었습니다`);
+}
+
 async function upload(files) {
   if (!room) return;
   for (const file of files) {
     const name = file.name || 'paste.png';
-    if (await api(`rooms/${room.id}/files?name=${encodeURIComponent(name)}`, { method: 'POST', body: file })) toast(`${name} 첨부됨`);
+    if (await api(`rooms/${room.id}/files?name=${encodeURIComponent(name)}`, { method: 'POST', body: file })) added(name);
   }
 }
 
@@ -344,7 +386,7 @@ $('#type-list').replaceChildren(...Object.entries(TYPES).map(([type, label]) => 
   },
 })));
 $('#web-check').onchange = e => post('web', { on: e.target.checked });
-$('#verify').onclick = () => {
+$('#verify').onclick = $('#verify-side').onclick = () => {
   if (!$('#folder-path').value && !isDoc(room.type)) $('#folder-path').value = room.verify?.target ?? '';
   renderCheck();
   $('#check').showModal();
@@ -380,7 +422,48 @@ $('#notice').onclick = () => {
   $('#decisions').hidden = !$('#decisions').hidden;
   $('#notice').ariaExpanded = String(!$('#decisions').hidden);
 };
-$('#finish').onclick = () => post('finish');
+$('#home').onclick = () => { location.hash = ''; };
+$('#cancel').onclick = () => post('cancel');
+
+// 프로젝트 폴더를 고르면 거기에 prd.md로 쓴다. 고르지 않으면 null
+async function pickFolder(id) {
+  try {
+    const dir = await showDirectoryPicker({ id: id.replaceAll('-', ''), mode: 'readwrite' }); // 방마다 마지막 폴더에서 열린다
+    const exists = await dir.getFileHandle('prd.md').then(() => true, () => false);
+    return exists && !confirm(`${dir.name} 폴더에 prd.md가 이미 있습니다. 덮어쓸까요?`) ? null : dir;
+  } catch (e) {
+    if (e.name !== 'AbortError') toast(`폴더를 열지 못했습니다: ${e.message}`); // AbortError는 창을 그냥 닫은 것
+    return null;
+  }
+}
+
+async function savePrd(dir, text) {
+  try {
+    const out = await (await dir.getFileHandle('prd.md', { create: true })).createWritable();
+    await out.write(text);
+    await out.close();
+    toast(`${dir.name} 폴더에 prd.md로 저장했습니다`);
+  } catch (e) {
+    toast(`저장하지 못했습니다: ${e.message}. PRD 보기에서 다시 저장해 주세요.`);
+  }
+}
+
+// 먼저 저장할 폴더를 고르고, 작성이 끝나면 저장한다. 다른 방을 보고 있어도 기다린다
+$('#finish').onclick = async () => {
+  const id = room.id, before = room.prdAt;
+  const dir = await pickFolder(id);
+  if (!dir || !await postTo(id, 'finish')) return;
+  for (;;) {
+    await new Promise(r => setTimeout(r, 2000));
+    const now = await api(`rooms/${id}`);
+    if (!now) return;
+    if (now.phase === 'writing') continue;
+    if (now.prdAt === before) return; // 취소했거나 실패했다
+    const text = await api(`rooms/${id}/prd`);
+    if (text !== null) await savePrd(dir, text);
+    return;
+  }
+};
 $('#view-prd').onclick = async () => {
   const text = await api(`rooms/${room.id}/prd`);
   if (text === null) return;
@@ -391,29 +474,38 @@ $('#view-prd').onclick = async () => {
 $('#copy').onclick = () => navigator.clipboard.writeText(prdText).then(() => toast('복사했습니다'));
 $('#folder').onclick = () => post('open-folder');
 $('#save-as').onclick = async () => {
-  try {
-    const file = await showSaveFilePicker({
-      id: room.id.replaceAll('-', ''), // 방마다 마지막에 저장한 폴더에서 창이 열린다
-      suggestedName: `${room.title.replace(/[\\/:*?"<>|]/g, ' ').trim()} ${paper()}.md`,
-      types: [{ description: '마크다운', accept: { 'text/markdown': ['.md'] } }],
-    });
-    const out = await file.createWritable();
-    await out.write(prdText);
-    await out.close();
-    toast('저장했습니다');
-  } catch (e) {
-    if (e.name !== 'AbortError') toast(`저장하지 못했습니다: ${e.message}`); // AbortError는 창을 그냥 닫은 것
-  }
+  const dir = await pickFolder(room.id);
+  if (dir) await savePrd(dir, prdText);
 };
 $('#close-prd').onclick = () => $('#prd').close();
 
+for (const button of document.querySelectorAll('[data-add]')) {
+  button.onclick = () => {
+    $('#add-state').textContent = '';
+    $('#link-off').hidden = room.web !== false;
+    $('#add').showModal();
+  };
+}
+$('#close-add').onclick = () => $('#add').close();
+$('#add').onpaste = $('#input').onpaste; // 창이 열려 있어도 캡처 붙여넣기가 된다
+
+async function addSource(input, text, name) {
+  input.value = '';
+  if (await post('source', { action: 'add', text })) return added(name);
+  input.value = text;
+}
+$('#link-form').onsubmit = async e => {
+  e.preventDefault();
+  const input = $('#link-text');
+  const links = input.value.trim().split(/\s+/).filter(Boolean);
+  if (!room || !links.length) return;
+  if (!links.every(l => /^https?:\/\//.test(l))) return toast('http로 시작하는 주소를 넣어 주세요');
+  for (const link of links) await addSource(input, link, '링크');
+};
 $('#source-form').onsubmit = async e => {
   e.preventDefault();
-  const input = $('#source-text');
-  const text = input.value.trim();
-  if (!text || !room) return;
-  input.value = '';
-  if (!await post('source', { action: 'add', text })) input.value = text;
+  const text = $('#source-text').value.trim();
+  if (text && room) await addSource($('#source-text'), text, '메모');
 };
 $('#sources-toggle').onclick = () => {
   $('#sources-toggle').ariaExpanded = String($('#record').classList.toggle('open'));

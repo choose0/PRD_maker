@@ -2,6 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { rolesFor, departmentsFor, isDoc } from './roles.js';
 import { plain } from './style.js';
+import { readJson } from './ai/gemini.js';
 
 export const PRD_ITEMS = ['해결할 문제', '사용자와 사용 상황', '만들 것과 만들지 않을 것', '기능과 합격 기준',
   '화면 흐름', '데이터와 기술 조건', '예외 상황', '비용과 제약', '구현 순서'];
@@ -109,7 +110,7 @@ export class Meeting {
     this.emit('typing', { from: who, on: true });
     try {
       // 회의에는 규칙 파일 내용을 주지 않으므로, 등록돼 있다는 것만 알려 다시 달라고 하지 않게 한다
-      const rules = this.reference?.length && `\n문서 형식 규칙 파일(${this.reference.map(f => f.split(/[\\/]/).pop()).join(', ')})은 이미 등록되어 있고 설계서에 경로가 적힌다. 사용자에게 형식 규칙이나 양식을 올려 달라고 하지 말고, 그 내용은 지어내지 마. 문단 모양, 줄 간격, 출처 번호, 참고문헌 형식은 규칙 파일이 정하므로 쟁점으로 삼지 마.`;
+      const rules = this.reference?.length && `\n문서 형식 규칙 파일(${this.reference.map(f => f.split(/[\\/]/).pop()).join(', ')})은 이미 등록되어 있고 PRD에 경로가 적힌다. 사용자에게 형식 규칙이나 양식을 올려 달라고 하지 말고, 그 내용은 지어내지 마. 문단 모양, 줄 간격, 출처 번호, 참고문헌 형식은 규칙 파일이 정하므로 쟁점으로 삼지 마.`;
       return await this.agents[who].ask({ lines: transcript(this.room), sources: sourceText(this.room), task: task + (rules || ''), schema });
     } finally {
       this.emit('typing', { from: who, on: false });
@@ -195,14 +196,15 @@ export class Meeting {
 
   nextTask(extra) {
     const doc = isDoc(this.room.type);
-    const [label, items] = doc ? ['설계서', DOC_ITEMS] : ['PRD', PRD_ITEMS];
+    const [label, items] = ['PRD', doc ? DOC_ITEMS : PRD_ITEMS];
     const depts = pickable(this.room).map(d => `${d}(${rolesFor(this.room.type)[d].name})`).join(', ');
     const decisions = activeDecisions(this.room).map(d => `${d.id} ${d.text}`).join('\n') || '없음';
     const issues = this.room.issues.map(i => `${i.title} (${{ open: '논의 중', decided: '결정', deferred: '나중에' }[i.status]})`).join(', ') || '없음';
     return `대화를 보고 다음 행동 하나를 고른다.
 ask: 회의를 시작하기에 정보가 부족할 때만, 질문을 한 번에 최대 3개.
-issue: 흐름에 맞는 새 쟁점 하나(title)와 답할 부서 2~3개(departments). 앞선 결정과 충돌하면 그 쟁점을 다시 꺼낸다. 나중에로 미룬 쟁점을 다시 꺼낼 때는 title을 똑같이 쓴다.
-consult: 지금 쟁점에 대한 사용자의 말에 답할 부서를 고른다.
+issue: 흐름에 맞는 새 쟁점 하나(title)와 답할 부서 2~3개(departments). 앞선 결정과 충돌하거나 사용자가 확정한 결정을 뒤집으면 그 쟁점을 다시 꺼낸다. 나중에로 미룬 쟁점을 다시 꺼낼 때는 title을 똑같이 쓴다.
+consult: 지금 쟁점에 대한 사용자의 질문에 답할 부서를 고른다.
+redebate: 사용자가 방향을 바꾸거나 뒤집었을 때 의견, 반박, QA를 다시 돈다. 이미 확정한 다른 결정을 뒤집었으면 title에 그 쟁점 이름을 똑같이 쓴다.
 choices: 선택지를 정리해 사용자에게 묻는다.
 finish: ${label} 항목이 모두 채워졌을 때, ${label}로 정리할지 묻는다.
 text는 채팅방에 보일 짧은 말이다. missing에는 아직 정해지지 않은 ${label} 항목을 모두 적는다.
@@ -217,9 +219,9 @@ ${label} 항목: ${items.join(', ')}
   async respond(turn, extra = '') {
     // 열린 쟁점은 사용자가 결정하거나 미루기 전까지 넘어가지 않는다
     const open = this.currentIssue();
-    const actions = open ? ['consult', 'choices'] : ['issue', 'consult', 'choices', 'finish'];
+    const actions = open ? ['consult', 'choices', 'redebate'] : ['issue', 'consult', 'choices', 'finish'];
     if (!this.room.asked && this.room.phase === 'intake') actions.unshift('ask');
-    if (open) extra = `지금 쟁점 "${open.title}"은 아직 결정 전이다. consult 또는 choices만 골라. 사용자가 방향을 정한 것 같으면 choices로 [결정] 버튼을 눌러 달라고 안내해. ${extra}`;
+    if (open) extra = `지금 쟁점 "${open.title}"은 아직 결정 전이다. consult, choices, redebate만 골라. 사용자가 방향을 바꾸거나 뒤집었으면 반드시 redebate다. 사용자가 방향을 정한 것 같으면 choices로 [결정] 버튼을 눌러 달라고 안내해. ${extra}`;
     let next;
     try {
       next = await this.call('moderator', this.nextTask(extra), nextSchema(actions, pickable(this.room)));
@@ -254,8 +256,10 @@ ${label} 항목: ${items.join(', ')}
       this.room.phase = 'meeting';
       this.emit('room', this.room);
       if (next.text && plain(next.text) !== issue.title) await this.post('moderator', next.text);
-      await this.post('moderator', issue.title, { kind: 'issue' });
+      await this.post('moderator', issue.title, { kind: 'issue', issueId: issue.id });
       await this.round(issue, turn);
+    } else if (next.action === 'redebate') {
+      await this.redebate(next, turn);
     } else if (next.action === 'consult') {
       const departments = (next.departments ?? []).filter(d => pickable(this.room).includes(d));
       if (next.text) await this.post('moderator', next.text);
@@ -263,6 +267,24 @@ ${label} 항목: ${items.join(', ')}
     } else {
       await this.post('moderator', next.text || '정하신 방향이 있으면 [결정]을 눌러 주세요.');
     }
+  }
+
+  // 뒤집힌 방향은 다시 토론한다. 확정한 다른 쟁점을 뒤집었으면 지금 쟁점은 나중에로 미룬다
+  async redebate(next, turn) {
+    let issue = this.currentIssue();
+    const title = plain(next.title ?? '');
+    if (title !== issue.title && this.room.issues.some(i => i.status === 'decided' && i.title === title)) {
+      issue.status = 'deferred';
+      issue = { id: randomUUID(), title, departments: issue.departments };
+      this.room.issues.push(issue);
+    }
+    const departments = [...new Set(next.departments ?? [])].filter(d => pickable(this.room).includes(d)).slice(0, 3);
+    Object.assign(issue, { status: 'open', qa: false, ...(departments.length && { departments }) });
+    this.room.proposal = null; // 뒤집기 전 내용으로 만든 결정 카드
+    this.emit('room', this.room);
+    if (next.text) await this.post('moderator', next.text);
+    await this.post('moderator', issue.title, { kind: 'issue', issueId: issue.id });
+    await this.round(issue, turn);
   }
 
   // 첫 의견 → 갈리면 반박 → QA → 선택지 정리
@@ -317,8 +339,8 @@ ${label} 항목: ${items.join(', ')}
     this.run(async () => {
       try {
         if (!issue.qa) await this.checkByQa(issue); // 끼어들어 건너뛴 검증
-        const { decided, text, supersedes } = await this.call('moderator',
-          `쟁점 "${issue.title}"에서 사용자가 정한 내용을 결정문으로 써. 대화를 못 본 사람도 알 수 있어야 하니 "누구 안", "1번", "제안한 6개"처럼 가리키지 말고, 사용자가 고른 선택지의 내용을 빠짐없이 풀어 써. 고르지 않은 내용은 넣지 마. 앞선 결정을 바꾸는 것이면 supersedes에 그 번호(D-01 형식), 아니면 빈 문자열. 사용자가 이 쟁점에 대해 아직 아무것도 고르지 않았으면 decided는 false.`, DECISION);
+        const { decided, text, supersedes } = readJson(await this.call('decider',
+          `쟁점 "${issue.title}"에서 사용자가 정한 내용을 결정문으로 써. 대화를 못 본 사람도 알 수 있어야 하니 "누구 안", "1번", "제안한 6개"처럼 가리키지 말고, 사용자가 고른 선택지의 내용을 빠짐없이 풀어 써. 고르지 않은 내용은 넣지 마. 앞선 결정을 바꾸는 것이면 supersedes에 그 번호(D-01 형식), 아니면 빈 문자열. 사용자가 이 쟁점에 대해 아직 아무것도 고르지 않았으면 decided는 false.\n다른 말 없이 JSON 하나만 답해: {"decided": true 또는 false, "text": "결정문", "supersedes": ""}`, DECISION));
         if (decided === false) {
           await this.post('system', '이 쟁점에서 아직 고른 내용이 없습니다. 어느 쪽으로 할지 말씀해 주세요.', { kind: 'system' });
           return;

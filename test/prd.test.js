@@ -119,3 +119,19 @@ test('문서 방에 첨부가 있으면 조건의 근거를 첨부로 적을 수
   assert.match(lintPrd(md, { ...room, messages: [] }).join(), /F-01/);
   assert.match(lintPrd(md, { ...room, type: 'app' }).join(), /F-01/);
 });
+
+test('켜 둔 자료만 작성자에게 주고, 참고 자료 목록은 코드가 붙인다', async () => {
+  const seen = [];
+  const writer = { async ask(req) { seen.push(req); return '# PRD'; } };
+  const room = { title: 'a', issues: [], decisions: [], messages: [{ from: 'system', kind: 'file', sourceId: '1', text: '자료 메모: 켠내용' }], sources: [
+    { id: '1', kind: 'memo', title: '메모', content: '켠내용', on: true },
+    { id: '2', kind: 'web', title: '통계', url: 'https://k.example', content: '웹내용', on: true },
+    { id: '3', kind: 'memo', title: '끈 것', content: '끈내용', on: false },
+  ] };
+  const { markdown } = await writePrd({ room, writer, checker: { async ask() { return { problems: [] }; } } });
+  const given = seen[0].lines.join('\n');
+  assert.equal(given.match(/켠내용/g).length, 1);
+  assert.match(given, /웹내용/);
+  assert.doesNotMatch(given, /끈내용/);
+  assert.match(markdown, /## 참고 자료\n- 메모\n- 통계: https:\/\/k\.example\n/);
+});

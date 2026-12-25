@@ -107,3 +107,13 @@ test('파일, 명령, 웹 접근을 모두 거부하고 켠다', () => {
     assert.ok(settings.permissions.deny.includes(rule), rule);
   }
 });
+
+test('참고 자료는 바뀌었을 때만 다시 보내고, 모두 끄면 쓰지 말라고 알린다', async () => {
+  const f = fake();
+  const ai = make(f);
+  for (const sources of ['[참고 자료] 가나다', '[참고 자료] 가나다', '']) await ai.ask({ lines: [], task: 't', sources });
+  const [a, b, c] = f.calls[0].turns;
+  assert.match(a, /가나다/);
+  assert.doesNotMatch(b, /참고 자료/);
+  assert.match(c, /쓰지 마/);
+});

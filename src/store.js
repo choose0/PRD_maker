@@ -67,7 +67,7 @@ export function createStore(rootDir) {
         && typeof r.createdAt === 'string' && Array.isArray(r.messages);
       return rooms.filter(valid)
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-        .map(r => ({ id: r.id, type: r.type ?? 'app', title: r.title, phase: r.phase, last: r.messages.at(-1)?.text ?? '' }));
+        .map(r => ({ id: r.id, type: r.type ?? 'app', title: r.title, note: r.note ?? '', phase: r.phase, last: r.messages.at(-1)?.text ?? '' }));
     },
 
     async addFile(id, name, buffer) {
@@ -84,6 +84,13 @@ export function createStore(rootDir) {
         await writeFile(file, buffer, { flag: 'wx' });
         return { name: stored, path: file, kind };
       });
+    },
+
+    // 지우지 않고 .trash로 옮겨 실수해도 되살릴 수 있게 한다
+    async remove(id) {
+      const from = dir(id), trash = path.join(root, '.trash');
+      await mkdir(trash, { recursive: true });
+      return queue(id, () => replace(from, path.join(trash, id)));
     },
 
     async savePrd(id, markdown) {

@@ -97,3 +97,9 @@ test('모든 부서의 지침에 공통 규칙이 있다', () => {
   assert.match(ROLES.finance.system, /수익/);
   assert.ok(MODELS.claude && MODELS.check && MODELS.gemini && MODELS.writer);
 });
+
+test('참고 자료는 대화 앞에 붙는다', async () => {
+  const f = reply({ is_error: false, result: '답' });
+  await make(f).ask({ lines: ['나: 말'], task: 't', sources: '[참고 자료] 가나다' });
+  assert.ok(f.calls[0].input.indexOf('가나다') < f.calls[0].input.indexOf('나: 말'));
+});

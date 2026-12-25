@@ -107,7 +107,8 @@ export function createApp({ store, makeAgents: make = makeAgents, idleMs, onIdle
           return;
         }
       }
-      await meeting.post('system', `자료 ${file.name}: ${note}`, { kind: 'file' });
+      const source = await meeting.addSource({ kind: 'file', title: file.name, content: note });
+      await meeting.post('system', `자료 ${file.name}: ${note}`, { kind: 'file', sourceId: source.id });
     });
     return file;
   }
@@ -231,7 +232,27 @@ export function createApp({ store, makeAgents: make = makeAgents, idleMs, onIdle
         return send(202, {});
       }
       const data = await json(req);
-      if (action === 'verify') {
+      if (action === 'rename') {
+        const title = String(data.title ?? '').trim().slice(0, 80);
+        if (!title) throw fail(400, '제목을 넣어 주세요');
+        meeting.room.title = title;
+        meeting.room.note = String(data.note ?? '').trim().slice(0, 200);
+        await meeting.changed();
+      } else if (action === 'delete') {
+        if (meeting.room.busy) throw fail(409, '응답이 끝난 뒤에 삭제해 주세요');
+        rooms.delete(id);
+        Object.values(agents).forEach(a => a.close()); // 방 폴더를 잡고 있는 프로세스를 끝낸다
+        clients.forEach(c => c.end());
+        await store.remove(id);
+      } else if (action === 'source') {
+        const text = String(data.text ?? '').trim();
+        if (data.action === 'toggle') await meeting.changeSource(data.id, { on: data.on });
+        else if (data.action === 'remove') await meeting.changeSource(data.id, { remove: true });
+        else if (data.action !== 'add' || !text) throw fail(400, '내용이 없습니다');
+        else if (!/^https?:\/\/\S+$/.test(text)) await meeting.addSource({ kind: 'memo', title: text.split('\n')[0].slice(0, 40), content: text });
+        else if (meeting.room.web === false) throw fail(400, '웹 검색을 켜야 링크를 읽을 수 있습니다');
+        else meeting.addLink(text);
+      } else if (action === 'verify') {
         mustVerify(meeting.room);
         startVerify(entry, id, { dir: await checkFolder(data.path) });
       } else if (action === 'verify-mark') {

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>PRD 회의실</title>
   <link rel="stylesheet" href="/style.css">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231f3b34'/%3E%3Cpath d='M15 10h28l8 8v36H15z' fill='%23fff'/%3E%3Cpath d='M22 23h19M22 31h22M22 39h10' stroke='%231f3b34' stroke-width='4' stroke-linecap='round'/%3E%3Ccircle cx='43' cy='45' r='11' fill='%23b3261e'/%3E%3Cpath d='M38 45l4 4 7-8' fill='none' stroke='%23fff' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231f3b34'/%3E%3Cpath d='M15 10h28l8 8v36H15z' fill='%23fff'/%3E%3Cpath d='M22 23h19M22 31h22M22 39h10' stroke='%231f3b34' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E">
 </head>
 <body>
   <aside>
@@ -19,6 +19,7 @@
         <h2 id="title">회의를 시작해 주세요</h2>
         <p id="agenda" hidden></p>
       </div>
+      <button id="sources-toggle" hidden aria-expanded="false">자료</button>
       <label id="web" hidden title="자료조사팀이 웹에서 확인합니다"><input type="checkbox" id="web-check"> 웹 검색</label>
       <button id="verify" hidden>검수</button>
       <button id="finish" hidden>PRD 만들기</button>
@@ -52,6 +53,12 @@
     </form>
   </main>
   <aside id="record" hidden aria-label="회의 기록">
+    <h3>자료</h3>
+    <ul id="source-list"></ul>
+    <form id="source-form">
+      <textarea id="source-text" rows="2" placeholder="링크나 메모 넣기" aria-label="자료로 넣을 링크나 메모"></textarea>
+      <button>자료에 추가</button>
+    </form>
     <h3>안건</h3>
     <ol id="agenda-list"></ol>
     <h3>결정한 것</h3>
@@ -86,6 +93,19 @@
       <button id="copy-fix">수정 요청 복사</button>
       <button id="close-check" class="primary">닫기</button>
     </div>
+  </dialog>
+  <dialog id="edit" aria-labelledby="edit-title">
+    <h3 id="edit-title">이름 고치기</h3>
+    <form id="edit-form">
+      <label>제목<input id="edit-name" maxlength="80" required></label>
+      <label>설명<input id="edit-note" maxlength="200" placeholder="비우면 마지막 대화가 보입니다"></label>
+      <div class="actions"><button type="button" id="close-edit">취소</button><button class="primary">저장</button></div>
+    </form>
+  </dialog>
+  <dialog id="remove" aria-labelledby="remove-title">
+    <h3 id="remove-title">삭제할까요?</h3>
+    <p id="remove-text"></p>
+    <div class="actions"><button id="close-remove">취소</button><button id="do-remove" class="danger">삭제</button></div>
   </dialog>
   <div id="toast" role="alert" hidden></div>
   <script type="module" src="/app.js"></script>

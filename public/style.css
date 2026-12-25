@@ -21,9 +21,14 @@ aside:not(#record) { width: 248px; flex: none; display: flex; flex-direction: co
 aside h1 { font-size: 21px; font-weight: 800; letter-spacing: -.02em; padding: 18px 18px 14px; }
 #new-room { margin: 0 14px 14px; order: 0; background: #fff; border-color: #fff; color: var(--board); font-weight: 700; }
 #rooms { order: 1; list-style: none; padding: 0 8px 8px; flex: 1; overflow-y: auto; border-top: 1px solid rgb(255 255 255 / .16); padding-top: 8px; }
-#rooms button { display: block; width: 100%; border: 0; text-align: left; padding: 9px 12px; margin-bottom: 2px; background: none; color: #fff; }
-#rooms button:hover { background: rgb(255 255 255 / .08); }
-#rooms button[aria-current="true"] { background: rgb(255 255 255 / .16); }
+#rooms .open-room { display: block; width: 100%; border: 0; text-align: left; padding: 9px 12px; margin-bottom: 2px; background: none; color: #fff; }
+#rooms li { position: relative; }
+.tools { position: absolute; right: 6px; top: 6px; display: none; gap: 4px; }
+#rooms li:is(:hover, :focus-within, :has([aria-current="true"])) .tools { display: flex; }
+#rooms li:is(:hover, :focus-within, :has([aria-current="true"])) b { padding-right: 88px; }
+.tools button { font-size: 13px; padding: 1px 8px; }
+#rooms .open-room:hover { background: rgb(255 255 255 / .08); }
+#rooms .open-room[aria-current="true"] { background: rgb(255 255 255 / .16); }
 #rooms b, #rooms small { display: block; overflow: hidden; text-overflow: ellipsis; }
 #rooms b { font-weight: 600; }
 #rooms small { font-size: 13.5px; font-weight: 400; color: var(--board-sub); }
@@ -146,8 +151,31 @@ dialog h3 { font-size: 20px; font-weight: 800; padding: 12px 24px; }
 #results .actions { border: 0; padding: 0; justify-content: flex-start; }
 #results button[aria-pressed="true"] { background: var(--board); border-color: var(--board); color: #fff; }
 
-@media (min-width: 1050px) { main:has(+ #record:not([hidden])) :is(#notice, #decisions) { display: none; } }
-@media (max-width: 1049px) { #record { display: none; } }
+button.danger { background: var(--seal); border-color: var(--seal); color: #fff; font-weight: 700; }
+#edit, #remove { width: min(440px, 92vw); }
+#edit-form, #remove p { padding: 0 24px; }
+#edit-form label { display: block; margin-bottom: 10px; font-size: 14.5px; color: var(--sub); }
+#edit-form input { display: block; width: 100%; font: inherit; color: var(--ink); padding: 7px 12px; border: 1px solid var(--line); border-radius: 8px; }
+#edit-form .actions, #remove .actions { padding: 10px 0 0; }
+#remove .actions { padding-inline: 24px; margin-top: 14px; }
+
+#source-list { list-style: none; padding: 0; margin-bottom: 8px; }
+#record li.source { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.source input { width: 17px; height: 17px; flex: none; accent-color: var(--board); }
+.source .name { flex: 1; min-width: 0; min-height: 26px; overflow: hidden; text-overflow: ellipsis; text-align: left; border: 0; padding: 0; background: none; font-size: 14.5px; }
+.source .drop { border: 0; background: none; padding: 0 8px; min-height: 26px; color: var(--sub); }
+.source.off .name { color: var(--sub); text-decoration: line-through; }
+.source .content { width: 100%; max-height: 220px; overflow-y: auto; overflow-wrap: anywhere; color: var(--sub); }
+.source .content p { white-space: pre-wrap; }
+#source-form { margin-bottom: 26px; }
+#source-form textarea { font-size: 14.5px; }
+#source-form button { width: 100%; margin-top: 6px; }
+
+@media (min-width: 1050px) { #sources-toggle { display: none; } main:has(+ #record:not([hidden])) :is(#notice, #decisions) { display: none; } }
+@media (max-width: 1049px) {
+  #record { display: none; }
+  #record.open { display: block; position: fixed; top: 76px; right: 0; bottom: 0; z-index: 5; box-shadow: -8px 0 24px rgb(0 0 0 / .15); }
+}
 @media (max-width: 800px) {
   aside:not(#record) { width: 184px; }
   header, #messages, #composer { padding-inline: 14px; }

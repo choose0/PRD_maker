@@ -317,3 +317,29 @@ test('웹 검색을 끄면 자료조사팀을 부르지 않는다', async () => 
   const next = t.log.find(c => c.who === 'moderator' && c.schema.title === 'next');
   assert.ok(!next.schema.properties.departments.items.enum.includes('research'));
 });
+
+test('자료조사 답의 출처는 자료로 쌓이고, 켜 둔 자료만 모두에게 전달된다', async () => {
+  const found = { text: '비슷한 앱이 있습니다', sources: [
+    { title: '예약 앱\n소개', url: 'https://a.example/x', summary: '월 1만원' },
+    { title: '나쁜 주소', url: 'javascript:alert(1)', summary: 'x' },
+  ] };
+  const t = setup({ dept: { research: () => found } });
+  await t.says('@자료조사 비슷한 앱 찾아줘');
+  await t.says('@자료조사 다시');
+  assert.deepEqual(t.room.sources.map(s => [s.kind, s.title, s.url, s.on]), [['web', '예약 앱 소개', 'https://a.example/x', true]]);
+  assert.equal(t.log.find(c => c.who === 'research').schema.title, 'research');
+  await t.says('@개발 어때?');
+  assert.match(t.log.findLast(c => c.who === 'dev').sources, /월 1만원/);
+  await t.m.changeSource(t.room.sources[0].id, { on: false });
+  await t.says('@개발 지금은?');
+  assert.equal(t.log.findLast(c => c.who === 'dev').sources, '');
+  await t.m.changeSource(t.room.sources[0].id, { remove: true });
+  assert.deepEqual(t.room.sources, []);
+});
+
+test('링크를 넣으면 자료조사팀이 읽어 자료로 만든다', async () => {
+  const t = setup({ dept: { research: () => ({ text: '읽음', sources: [{ title: '문서', url: 'https://other.example', summary: '핵심 요약' }] }) } });
+  t.m.addLink('https://b.example/doc');
+  await t.m.idle();
+  assert.deepEqual(t.room.sources.map(s => [s.title, s.url, s.content]), [['문서', 'https://b.example/doc', '핵심 요약']]);
+});

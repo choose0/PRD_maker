@@ -274,3 +274,43 @@ test('PDF 첨부는 내용을 옮겨 적고, 웹 검색은 방마다 끈다', as
   assert.equal((await s.call('GET', `/api/rooms/${id}`)).body.web, false);
   s.stop();
 });
+
+test('첨부와 메모는 자료가 되고 끄거나 지울 수 있다', async () => {
+  const s = await start();
+  const id = await s.newRoom();
+  await s.call('POST', `/api/rooms/${id}/files?name=memo.md`, Buffer.from('회원 100명'));
+  await s.until(id, r => r.sources?.length === 1 && !r.busy);
+  await s.call('POST', `/api/rooms/${id}/source`, { action: 'add', text: '마감은 1월\n자세한 내용' });
+  let room = await s.until(id, r => r.sources.length === 2);
+  assert.deepEqual(room.sources.map(x => [x.kind, x.title]), [['file', '1-memo.md'], ['memo', '마감은 1월']]);
+  await s.call('POST', `/api/rooms/${id}/source`, { action: 'toggle', id: room.sources[0].id, on: false });
+  await s.call('POST', `/api/rooms/${id}/source`, { action: 'remove', id: room.sources[1].id });
+  room = (await s.call('GET', `/api/rooms/${id}`)).body;
+  assert.deepEqual(room.sources.map(x => x.on), [false]);
+  await s.call('POST', `/api/rooms/${id}/web`, { on: false });
+  assert.equal((await s.call('POST', `/api/rooms/${id}/source`, { action: 'add', text: 'https://a.example' })).status, 400);
+  s.stop();
+});
+
+test('목록의 제목과 설명을 고치고, 삭제하면 휴지통 폴더로 옮긴다', async () => {
+  const s = await start();
+  const id = await s.newRoom();
+  assert.equal((await s.call('POST', `/api/rooms/${id}/rename`, { title: '  ', note: '' })).status, 400);
+  await s.call('POST', `/api/rooms/${id}/rename`, { title: '헬스장', note: '1차 기획' });
+  assert.deepEqual((await s.call('GET', '/api/rooms')).body.map(r => [r.title, r.note, r.last]), [['헬스장', '1차 기획', '']]);
+  await s.call('POST', `/api/rooms/${id}/message`, { text: '새 말' });
+  assert.equal((await s.until(id, r => !r.busy && r.messages.length)).title, '헬스장');
+  assert.equal((await s.call('POST', `/api/rooms/${id}/delete`, {})).status, 202);
+  assert.deepEqual((await s.call('GET', '/api/rooms')).body, []);
+  assert.equal((await s.call('GET', `/api/rooms/${id}`)).status, 404);
+  assert.deepEqual(await readdir(path.join(s.root, '.trash')), [id]);
+  s.stop();
+});
+
+test('응답을 만드는 중인 방은 삭제하지 않는다', async () => {
+  const s = await start({ moderator: { close() {}, ask: () => new Promise(() => {}) } });
+  const id = await s.newRoom();
+  await s.call('POST', `/api/rooms/${id}/message`, { text: '앱' });
+  assert.equal((await s.call('POST', `/api/rooms/${id}/delete`, {})).status, 409);
+  s.stop();
+});

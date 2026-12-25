@@ -42,14 +42,29 @@ async function api(path, options) {
     return null;
   }
 }
-const post = (action, body = {}) => api(`rooms/${room.id}/${action}`, { method: 'POST', body: JSON.stringify(body) });
+const postTo = (id, action, body = {}) => api(`rooms/${id}/${action}`, { method: 'POST', body: JSON.stringify(body) });
+const post = (action, body) => postTo(room.id, action, body);
+let target = null; // 고치거나 지울 목록 항목
 
 async function loadRooms() {
   const rooms = await api('rooms');
   if (!rooms) return;
-  $('#rooms').replaceChildren(...rooms.map(r => el('li', {}, el('button', {
-    onclick: () => { location.hash = r.id; }, ariaCurrent: String(r.id === room?.id),
-  }, el('b', { text: r.title }), el('small', { text: `${isDoc(r.type) ? `${TYPES[r.type]} · ` : ''}${r.phase === 'done' ? '작성 완료' : r.last || '새 대화'}` })))));
+  $('#rooms').replaceChildren(...rooms.map(r => el('li', {},
+    el('button', { class: 'open-room', onclick: () => { location.hash = r.id; }, ariaCurrent: String(r.id === room?.id) },
+      el('b', { text: r.title }),
+      el('small', { text: r.note || `${isDoc(r.type) ? `${TYPES[r.type]} · ` : ''}${r.phase === 'done' ? '작성 완료' : r.last || '새 대화'}` })),
+    el('div', { class: 'tools' },
+      el('button', { text: '수정', ariaLabel: `${r.title} 수정`, onclick: () => {
+        target = r;
+        $('#edit-name').value = r.title;
+        $('#edit-note').value = r.note;
+        $('#edit').showModal();
+      } }),
+      el('button', { text: '삭제', ariaLabel: `${r.title} 삭제`, onclick: () => {
+        target = r;
+        $('#remove-text').textContent = `"${r.title}" 회의를 목록에서 지웁니다. 파일은 data\\.trash 폴더에 남습니다.`;
+        $('#remove').showModal();
+      } })))));
 }
 
 function openRoom(id) {
@@ -62,7 +77,9 @@ function openRoom(id) {
   $('#decisions').hidden = true;
   $('#agenda').hidden = true;
   $('#record').hidden = true;
-  for (const id of ['#web', '#verify']) $(id).hidden = true;
+  for (const id of ['#web', '#verify', '#sources-toggle']) $(id).hidden = true;
+  $('#record').classList.remove('open');
+  $('#source-text').value = '';
   $('#check').close();
   $('#folder-path').value = '';
   if (!id) {
@@ -130,9 +147,26 @@ function welcome() {
 }
 
 function renderRecord() {
-  $('#record').hidden = !room.issues.length;
-  $('#agenda-list').replaceChildren(...room.issues.map(i => el('li', { class: i.status },
-    el('span', { text: i.title }), el('em', { text: STATUS[i.status] }))));
+  $('#record').hidden = false;
+  const sources = room.sources ?? [];
+  $('#sources-toggle').hidden = false;
+  $('#sources-toggle').textContent = sources.length ? `자료 ${sources.length}` : '자료';
+  const none = text => [el('li', { class: 'none', text })];
+  $('#source-list').replaceChildren(...(sources.length ? sources.map(sourceItem) : none('첨부, 조사 결과, 링크가 여기에 쌓입니다. 체크한 자료는 모두가 참고합니다.')));
+  $('#agenda-list').replaceChildren(...(room.issues.length ? room.issues.map(i => el('li', { class: i.status },
+    el('span', { text: i.title }), el('em', { text: STATUS[i.status] }))) : none('아직 없습니다.')));
+}
+
+function sourceItem(s) {
+  const shown = expanded.has(s.id);
+  return el('li', { class: s.on ? 'source' : 'source off' },
+    el('input', { type: 'checkbox', checked: s.on, ariaLabel: `${s.title} 참고하기`,
+      onchange: e => post('source', { action: 'toggle', id: s.id, on: e.target.checked }) }),
+    el('button', { class: 'name', text: s.title, ariaExpanded: String(shown), onclick: () => { shown ? expanded.delete(s.id) : expanded.add(s.id); render(); } }),
+    el('button', { class: 'drop', text: '×', ariaLabel: `${s.title} 빼기`, onclick: () => post('source', { action: 'remove', id: s.id }) }),
+    shown && el('div', { class: 'content' },
+      s.url && el('a', { href: s.url, target: '_blank', rel: 'noopener noreferrer', text: s.url }),
+      el('p', { text: s.content })));
 }
 
 function renderTyping() {
@@ -166,7 +200,7 @@ function render() {
   if ($('#mentions').dataset.room !== room.id + room.web) renderMentions();
   renderCheck();
   const writing = room.phase === 'writing';
-  for (const node of document.querySelectorAll('#composer button, #composer textarea, #composer input, #proposal button')) node.disabled = writing;
+  for (const node of document.querySelectorAll('#composer button, #composer textarea, #composer input, #proposal button, #record input, #record textarea, #source-form button, .drop')) node.disabled = writing;
 
   const replaced = new Set(room.decisions.map(d => d.supersedes).filter(Boolean));
   const decisions = room.decisions.filter(d => !replaced.has(d.id));
@@ -320,6 +354,34 @@ $('#view-prd').onclick = async () => {
 $('#copy').onclick = () => navigator.clipboard.writeText(prdText).then(() => toast('복사했습니다'));
 $('#folder').onclick = () => post('open-folder');
 $('#close-prd').onclick = () => $('#prd').close();
+
+$('#source-form').onsubmit = async e => {
+  e.preventDefault();
+  const input = $('#source-text');
+  const text = input.value.trim();
+  if (!text || !room) return;
+  input.value = '';
+  if (!await post('source', { action: 'add', text })) input.value = text;
+};
+$('#sources-toggle').onclick = () => {
+  $('#sources-toggle').ariaExpanded = String($('#record').classList.toggle('open'));
+};
+$('#close-edit').onclick = () => $('#edit').close();
+$('#edit-form').onsubmit = async e => {
+  e.preventDefault();
+  if (!await postTo(target.id, 'rename', { title: $('#edit-name').value, note: $('#edit-note').value })) return;
+  $('#edit').close();
+  loadRooms();
+};
+$('#close-remove').onclick = () => $('#remove').close();
+$('#do-remove').onclick = async () => {
+  $('#remove').close();
+  const current = target.id === room?.id;
+  if (current) source?.close(); // 지워지는 방에 다시 연결하지 않게 먼저 끊는다
+  if (!await postTo(target.id, 'delete')) return void (current && openRoom(target.id));
+  if (current) location.hash = '';
+  else loadRooms();
+};
 
 // 창을 닫기 전에 한 번 확인한다. 문구는 브라우저가 정한다
 window.onbeforeunload = e => e.preventDefault();

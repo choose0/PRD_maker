@@ -14,7 +14,7 @@ export function classify(text) {
 export function createClaude({ system, cwd, model, tools: own, timeoutMs: limit = 120_000, spawnFn = spawn }) {
   const running = new Set();
 
-  function ask({ lines, task, images = [], schema, timeoutMs = limit, tools = own ?? (images.length ? 'Read' : ''), cwd: at = cwd }) {
+  function ask({ lines, task, images = [], schema, sources, timeoutMs = limit, tools = own ?? (images.length ? 'Read' : ''), cwd: at = cwd }) {
     const args = [
       '-p', '--output-format', 'json', '--system-prompt', system, '--model', model,
       '--setting-sources', '', '--strict-mcp-config', '--disable-slash-commands', '--no-session-persistence',
@@ -24,7 +24,7 @@ export function createClaude({ system, cwd, model, tools: own, timeoutMs: limit 
     if (tools.includes('Web')) args.push('--allowedTools', tools);
     if (schema) args.push('--json-schema', JSON.stringify(schema));
     const attach = images.length ? `\n첨부 이미지를 Read 도구로 읽고 참고해: ${images.join(', ')}` : '';
-    const prompt = `${lines.join('\n')}\n\n[할 일]\n${task}${attach}`;
+    const prompt = `${sources ? sources + '\n\n' : ''}${lines.join('\n')}\n\n[할 일]\n${task}${attach}`;
 
     return new Promise((resolve, reject) => {
       const p = spawnFn('claude', args, { cwd: at, windowsHide: true });

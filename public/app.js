@@ -1,0 +1,185 @@
+import { ROLES, DEPARTMENTS } from '/roles.js';
+
+const $ = s => document.querySelector(s);
+const COLORS = { moderator: '#33475b', planning: '#2f855a', design: '#b83280', dev: '#2b6cb0', finance: '#b7791f', qa: '#c53030', legal: '#6b46c1' };
+const MODEL = { claude: 'Claude', gemini: 'Gemini' };
+let room = null, source = null;
+const expanded = new Set(), typing = new Set();
+
+// AI가 만든 글은 항상 textContent로만 넣는다
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === 'class') node.className = v;
+    else if (k === 'text') node.textContent = v;
+    else node[k] = v;
+  }
+  node.append(...children.filter(Boolean));
+  return node;
+}
+
+function toast(message) {
+  $('#toast').textContent = message;
+  $('#toast').hidden = false;
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => { $('#toast').hidden = true; }, 4000);
+}
+
+async function api(path, options) {
+  try {
+    const res = await fetch('/api/' + path, options);
+    const data = res.headers.get('content-type')?.includes('json') ? await res.json() : await res.text();
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  } catch (e) {
+    toast(e.message === 'Failed to fetch' ? '서버에 연결할 수 없습니다. 창을 닫고 아이콘으로 다시 열어 주세요.' : e.message);
+    return null;
+  }
+}
+const post = (action, body = {}) => api(`rooms/${room.id}/${action}`, { method: 'POST', body: JSON.stringify(body) });
+
+async function loadRooms() {
+  const rooms = await api('rooms');
+  if (!rooms) return;
+  $('#rooms').replaceChildren(...rooms.map(r => el('li', {}, el('button', {
+    onclick: () => { location.hash = r.id; }, ariaCurrent: String(r.id === room?.id),
+  }, el('b', { text: r.title }), el('small', { text: r.phase === 'done' ? 'PRD 완성' : r.last || '새 대화' })))));
+}
+
+function openRoom(id) {
+  source?.close();
+  room = null; typing.clear(); expanded.clear();
+  if (!id) return loadRooms();
+  source = new EventSource(`/api/rooms/${id}/events`);
+  source.addEventListener('room', e => { room = JSON.parse(e.data); render(); loadRooms(); });
+  source.addEventListener('message', e => {
+    const m = JSON.parse(e.data);
+    if (!room || room.messages.some(x => x.id === m.id)) return;
+    room.messages.push(m);
+    render();
+    loadRooms();
+  });
+  source.addEventListener('typing', e => {
+    const { from, on } = JSON.parse(e.data);
+    on ? typing.add(from) : typing.delete(from);
+    renderTyping();
+  });
+}
+
+const time = at => new Date(at).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' });
+
+function bubble(m) {
+  if (m.kind !== 'chat') {
+    const retry = m.retry && el('button', { text: '다시 시도', onclick: () => post('retry', { messageId: m.id }) });
+    return el('div', { class: `center ${m.kind}` }, el('span', { text: m.text }), retry);
+  }
+  const mine = m.from === 'user';
+  const target = m.replyTo && room.messages.find(x => x.id === m.replyTo);
+  const box = el('div', { class: 'bubble' },
+    target && el('span', { class: 'quote', text: `↪ ${ROLES[target.from]?.name ?? '나'}에게 답장: ${target.text}` }),
+    el('span', { text: m.text }),
+    m.detail && expanded.has(m.id) && el('div', { class: 'detail', text: m.detail }),
+    m.detail && el('button', { class: 'more', text: expanded.has(m.id) ? '접기' : '전체보기', onclick: () => { expanded.has(m.id) ? expanded.delete(m.id) : expanded.add(m.id); render(); } }));
+  const row = el('div', { class: 'row' }, box, el('span', { class: 'time', text: time(m.at) }));
+  if (mine) return el('div', { class: 'message user' }, row);
+  const role = ROLES[m.from];
+  const avatar = el('div', { class: 'avatar', text: role.name[0] });
+  avatar.style.background = COLORS[m.from];
+  return el('div', { class: 'message' }, avatar,
+    el('div', {}, el('div', { class: 'who' }, el('span', { text: role.name }), el('small', { text: MODEL[role.ai] })), row));
+}
+
+function renderTyping() {
+  const names = [...typing].map(k => ROLES[k]?.name).filter(Boolean);
+  $('#typing').textContent = names.length ? `${names.join(', ')} 입력 중...` : room?.busy ? '회의 진행 중...' : '';
+}
+
+function render() {
+  const view = $('#messages');
+  // 위로 올려 읽는 중이면 끌어내리지 않는다
+  const atBottom = view.scrollHeight - view.scrollTop - view.clientHeight < 60 || view.dataset.room !== room.id;
+  view.dataset.room = room.id;
+  view.replaceChildren(...room.messages.map(bubble));
+  if (!room.messages.length) view.append(el('p', { class: 'empty', text: '어떤 것을 만들고 싶은지 이야기해 주세요. 메모나 화면 캡처도 올릴 수 있습니다.' }));
+
+  $('#title').textContent = room.title;
+  $('#composer').hidden = false;
+  $('#finish').hidden = !room.issues.length;
+  $('#finish').disabled = room.phase === 'writing';
+  $('#finish').textContent = room.phase === 'writing' ? 'PRD 작성 중...' : 'PRD 만들기';
+  $('#view-prd').hidden = room.phase !== 'done';
+
+  const replaced = new Set(room.decisions.map(d => d.supersedes).filter(Boolean));
+  const decisions = room.decisions.filter(d => !replaced.has(d.id));
+  $('#notice').hidden = !decisions.length;
+  if (decisions.length) $('#notice').textContent = `📌 결정 ${decisions.length}개 · ${decisions.at(-1).text}`;
+  else $('#decisions').hidden = true;
+  $('#decisions').replaceChildren(...decisions.map(d => el('li', { text: `${d.id} ${d.text}` })));
+
+  const proposal = room.proposal;
+  if (proposal && $('#proposal').hidden) $('#proposal-text').value = proposal.text;
+  $('#proposal').hidden = !proposal;
+  // 결정 카드가 떠 있거나 열린 쟁점이 없으면 입력창 쪽 결정 버튼은 숨긴다
+  const open = room.issues.some(i => i.status === 'open');
+  for (const b of document.querySelectorAll('#composer [data-decision]')) b.hidden = !!proposal || !open;
+  renderTyping();
+  if (atBottom) view.scrollTop = view.scrollHeight;
+}
+
+async function send() {
+  const input = $('#input');
+  const text = input.value.trim();
+  if (!text || !room) return;
+  input.value = '';
+  if (!await post('message', { text })) input.value = text;
+}
+
+async function upload(files) {
+  if (!room) return;
+  for (const file of files) {
+    const name = file.name || 'paste.png';
+    if (await api(`rooms/${room.id}/files?name=${encodeURIComponent(name)}`, { method: 'POST', body: file })) toast(`${name} 첨부됨`);
+  }
+}
+
+$('#new-room').onclick = async () => {
+  const created = await api('rooms', { method: 'POST', body: '{}' });
+  if (created) location.hash = created.id;
+};
+$('#composer').onsubmit = e => { e.preventDefault(); send(); };
+$('#input').onkeydown = e => {
+  if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return; // 한글 조합 중 Enter는 무시
+  e.preventDefault();
+  send();
+};
+$('#input').onpaste = e => {
+  const files = [...e.clipboardData.files];
+  if (files.length) { e.preventDefault(); upload(files); }
+};
+$('#file').onchange = e => { upload([...e.target.files]); e.target.value = ''; };
+document.ondragover = e => { e.preventDefault(); document.body.classList.add('dragging'); };
+document.ondragleave = e => { if (!e.relatedTarget) document.body.classList.remove('dragging'); };
+document.ondrop = e => { e.preventDefault(); document.body.classList.remove('dragging'); upload([...e.dataTransfer.files]); };
+
+$('#mentions').replaceChildren(...DEPARTMENTS.map(k => el('button', {
+  type: 'button', text: '@' + ROLES[k].name,
+  onclick: () => { $('#input').value = `@${ROLES[k].name} ${$('#input').value}`; $('#input').focus(); },
+})));
+
+for (const button of document.querySelectorAll('[data-decision]')) {
+  button.onclick = () => post('decision', { action: button.dataset.decision, text: $('#proposal-text').value });
+}
+$('#notice').onclick = () => { $('#decisions').hidden = !$('#decisions').hidden; };
+$('#finish').onclick = () => post('finish');
+$('#view-prd').onclick = async () => {
+  const text = await api(`rooms/${room.id}/prd`);
+  if (text === null) return;
+  $('#prd-text').textContent = text;
+  $('#prd').showModal();
+};
+$('#copy').onclick = () => navigator.clipboard.writeText($('#prd-text').textContent).then(() => toast('복사했습니다'));
+$('#folder').onclick = () => post('open-folder');
+$('#close-prd').onclick = () => $('#prd').close();
+
+window.onhashchange = () => openRoom(location.hash.slice(1));
+openRoom(location.hash.slice(1));

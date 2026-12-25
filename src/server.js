@@ -15,7 +15,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PORT = 4317;
 const TEXT_LIMIT = 30_000; // ponytail: 긴 문서는 앞부분만 싣는다. 필요하면 요약 호출을 추가
 const STATIC = {
-  '/': ['index.html', 'text/html'], '/style.css': ['style.css', 'text/css'], '/app.js': ['app.js', 'text/javascript'],
+  '/': ['index.html', 'text/html'], '/style.css': ['style.css', 'text/css'], '/app.js': ['app.js', 'text/javascript'], '/roles.js': ['../src/roles.js', 'text/javascript'],
 };
 
 export function makeAgents(cwd) {

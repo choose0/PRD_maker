@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PRD 회의실</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23fee500'/><path d='M7 9h18v11H15l-6 5v-5H7z' fill='%23333'/></svg>">
+</head>
+<body>
+  <aside>
+    <h1>채팅</h1>
+    <ul id="rooms"></ul>
+    <button id="new-room">+ 새 PRD</button>
+  </aside>
+  <main>
+    <header>
+      <h2 id="title">PRD 회의실</h2>
+      <button id="finish" hidden>PRD 만들기</button>
+      <button id="view-prd" hidden>PRD 보기</button>
+    </header>
+    <button id="notice" hidden></button>
+    <ol id="decisions" hidden></ol>
+    <section id="messages" aria-live="polite">
+      <p class="empty">[+ 새 PRD]를 누르고 만들고 싶은 것을 이야기해 주세요.</p>
+    </section>
+    <div id="typing"></div>
+    <div id="proposal" hidden>
+      <p>이렇게 결정할까요?</p>
+      <textarea id="proposal-text" rows="2" aria-label="결정문"></textarea>
+      <div class="actions">
+        <button data-decision="confirm" class="primary">맞아요</button>
+        <button data-decision="reject">더 이야기</button>
+        <button data-decision="defer">나중에</button>
+      </div>
+    </div>
+    <form id="composer" hidden>
+      <div id="mentions"></div>
+      <textarea id="input" rows="2" placeholder="메시지 입력 (Enter 전송, Shift+Enter 줄바꿈)" aria-label="메시지"></textarea>
+      <div class="actions">
+        <label class="button" title="텍스트나 이미지 첨부">📎 첨부<input id="file" type="file" multiple accept=".txt,.md,.png,.jpg,.webp" hidden></label>
+        <span class="spacer"></span>
+        <button type="button" data-decision="defer">나중에</button>
+        <button type="button" data-decision="propose">결정</button>
+        <button type="submit" class="primary">전송</button>
+      </div>
+    </form>
+  </main>
+  <dialog id="prd">
+    <pre id="prd-text"></pre>
+    <div class="actions">
+      <button id="copy">복사</button>
+      <button id="folder">폴더 열기</button>
+      <button id="close-prd" class="primary">닫기</button>
+    </div>
+  </dialog>
+  <div id="toast" role="alert" hidden></div>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

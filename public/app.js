@@ -1,7 +1,7 @@
 import { ROLES, DEPARTMENTS } from '/roles.js';
 
 const $ = s => document.querySelector(s);
-const COLORS = { moderator: '#33475b', planning: '#2f855a', design: '#b83280', dev: '#2b6cb0', finance: '#b7791f', qa: '#c53030', legal: '#6b46c1' };
+const COLORS = { moderator: '#33475b', planning: '#2f7d4f', design: '#a3336f', dev: '#2b6cb0', finance: '#b7791f', qa: '#c53030', legal: '#6b46c1' };
 const MODEL = { claude: 'Claude', gemini: 'Gemini' };
 let room = null, source = null, alive = null;
 const expanded = new Set(), typing = new Set();
@@ -54,6 +54,7 @@ function openRoom(id) {
   // 이전 방의 결정 카드와 목록이 남지 않게 비운다
   $('#proposal').hidden = true;
   $('#decisions').hidden = true;
+  $('#agenda').hidden = true;
   if (!id) {
     // 브라우저는 주소당 연결이 6개라 창마다 하나만 쓴다. 방을 열면 방 연결이 생존 신호를 겸한다
     alive = new EventSource('/api/alive');
@@ -80,22 +81,22 @@ const time = at => new Date(at).toLocaleTimeString('ko-KR', { hour: 'numeric', m
 function bubble(m) {
   if (m.kind !== 'chat') {
     const retry = m.retry && el('button', { text: '다시 시도', onclick: () => post('retry', { messageId: m.id }) });
-    return el('div', { class: `center ${m.kind}` }, el('span', { text: m.text }), retry);
+    const no = m.kind === 'issue' ? room.issues.findIndex(i => i.title === m.text) + 1 : 0;
+    const decided = m.kind === 'system' && /^결정 D-\d/.test(m.text) ? ' decided' : '';
+    return el('div', { class: `center ${m.kind}${decided}` }, el('span', { text: no ? `안건 ${no}. ${m.text}` : m.text }), retry);
   }
-  const mine = m.from === 'user';
   const target = m.replyTo && room.messages.find(x => x.id === m.replyTo);
-  const box = el('div', { class: 'bubble' },
+  const box = el('div', { class: 'body' },
     target && el('span', { class: 'quote', text: `↪ ${ROLES[target.from]?.name ?? '나'}에게 답장: ${target.text}` }),
     el('span', { text: m.text }),
     m.detail && expanded.has(m.id) && el('div', { class: 'detail', text: m.detail }),
     m.detail && el('button', { class: 'more', text: expanded.has(m.id) ? '접기' : '전체보기', onclick: () => { expanded.has(m.id) ? expanded.delete(m.id) : expanded.add(m.id); render(); } }));
-  const row = el('div', { class: 'row' }, box, el('span', { class: 'time', text: time(m.at) }));
-  if (mine) return el('div', { class: 'message user' }, row);
+  if (m.from === 'user') return el('div', { class: 'message user' }, box, el('time', { text: time(m.at) }));
   const role = ROLES[m.from];
-  const avatar = el('div', { class: 'avatar', text: role.name[0] });
-  avatar.style.background = COLORS[m.from];
-  return el('div', { class: 'message' }, avatar,
-    el('div', {}, el('div', { class: 'who' }, el('span', { text: role.name }), el('small', { text: MODEL[role.ai] })), row));
+  const who = el('div', { class: 'who' }, el('b', { text: role.name }), el('small', { text: MODEL[role.ai] }), el('small', { text: time(m.at) }));
+  const node = el('div', { class: 'message' }, who, box);
+  node.style.setProperty('--c', COLORS[m.from]);
+  return node;
 }
 
 function renderTyping() {
@@ -113,6 +114,9 @@ function render() {
 
   $('#title').textContent = room.title;
   $('#composer').hidden = false;
+  const current = room.issues.findIndex(i => i.status === 'open');
+  $('#agenda').hidden = current < 0;
+  if (current >= 0) $('#agenda').textContent = `지금 안건 ${current + 1}. ${room.issues[current].title}`;
   $('#finish').hidden = !room.issues.length;
   $('#finish').disabled = room.phase === 'writing';
   $('#finish').textContent = room.phase === 'writing' ? 'PRD 작성 중...' : 'PRD 만들기';
@@ -124,7 +128,7 @@ function render() {
   const replaced = new Set(room.decisions.map(d => d.supersedes).filter(Boolean));
   const decisions = room.decisions.filter(d => !replaced.has(d.id));
   $('#notice').hidden = !decisions.length;
-  if (decisions.length) $('#notice').textContent = `📌 결정 ${decisions.length}개 · ${decisions.at(-1).text}`;
+  if (decisions.length) $('#notice').textContent = `결정 ${decisions.length}건 (최근: ${decisions.at(-1).text})`;
   else $('#decisions').hidden = true;
   $('#decisions').replaceChildren(...decisions.map(d => el('li', { text: `${d.id} ${d.text}` })));
 
@@ -201,5 +205,7 @@ $('#copy').onclick = () => navigator.clipboard.writeText($('#prd-text').textCont
 $('#folder').onclick = () => post('open-folder');
 $('#close-prd').onclick = () => $('#prd').close();
 
+// 창을 닫기 전에 한 번 확인한다. 문구는 브라우저가 정한다
+window.onbeforeunload = e => e.preventDefault();
 window.onhashchange = () => openRoom(location.hash.slice(1));
 openRoom(location.hash.slice(1));

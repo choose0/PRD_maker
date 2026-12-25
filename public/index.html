@@ -5,17 +5,20 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>PRD 회의실</title>
   <link rel="stylesheet" href="/style.css">
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23fee500'/><path d='M7 9h18v11H15l-6 5v-5H7z' fill='%23333'/></svg>">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%231f3b34'/><path d='M7 9h18v11H15l-6 5v-5H7z' fill='%23fff'/></svg>">
 </head>
 <body>
   <aside>
-    <h1>채팅</h1>
+    <h1>PRD 회의실</h1>
     <ul id="rooms"></ul>
     <button id="new-room">+ 새 PRD</button>
   </aside>
   <main>
     <header>
-      <h2 id="title">PRD 회의실</h2>
+      <div class="heading">
+        <h2 id="title">회의를 시작해 주세요</h2>
+        <p id="agenda" hidden></p>
+      </div>
       <button id="finish" hidden>PRD 만들기</button>
       <button id="view-prd" hidden>PRD 보기</button>
     </header>

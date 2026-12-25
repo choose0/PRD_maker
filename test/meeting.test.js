@@ -1,0 +1,187 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { Meeting } from '../src/meeting.js';
+import { AiError } from '../src/ai/claude.js';
+import { DEPARTMENTS } from '../src/roles.js';
+
+const tick = () => new Promise(r => setTimeout(r, 5));
+const issue = (title = '노쇼', departments = ['planning', 'finance']) => ({ action: 'issue', text: '', title, departments, missing: ['기능'] });
+
+// next/review/decision 은 순서대로 꺼내 쓰는 대본
+function setup({ next = [issue()], review = [], decision = [], dept = {} } = {}) {
+  const room = { id: 'r', phase: 'intake', projectType: null, messages: [], issues: [], decisions: [], proposal: null, files: [] };
+  const log = [];
+  const agents = { moderator: { async ask(req) {
+    log.push({ who: 'moderator', ...req });
+    const kind = req.schema.title;
+    if (kind === 'next') return next.length > 1 ? next.shift() : next[0];
+    if (kind === 'review') return review.shift() ?? { rebuttals: [] };
+    if (kind === 'summary') return { text: '어떻게 할까요?' };
+    return decision.shift() ?? { text: '경고만 준다', supersedes: '' };
+  } } };
+  for (const key of DEPARTMENTS) agents[key] = { async ask(req) {
+    log.push({ who: key, ...req });
+    return dept[key] ? dept[key](req) : `${key} 의견\n---\n${key} 근거`;
+  } };
+  const saved = [];
+  const m = new Meeting({ room, agents, save: async r => saved.push(structuredClone(r)), emit: () => {} });
+  const says = async text => { await m.userMessage(text); await m.idle(); };
+  const froms = () => room.messages.filter(x => x.kind === 'chat').map(x => x.from);
+  return { m, room, log, saved, says, froms };
+}
+
+test('맥락이 충분하면 질문 없이 첫 쟁점을 꺼낸다', async () => {
+  const t = setup();
+  await t.says('헬스장 앱');
+  assert.equal(t.room.phase, 'meeting');
+  assert.deepEqual(t.room.issues.map(i => [i.title, i.status]), [['노쇼', 'open']]);
+  assert.ok(t.room.messages.some(x => x.kind === 'issue' && x.text === '노쇼'));
+});
+
+test('시작 질문은 한 번만 하고 답한 뒤에는 질문을 고를 수 없다', async () => {
+  const t = setup({ next: [{ action: 'ask', text: '누가 쓰나요?' }, issue()] });
+  await t.says('앱');
+  assert.equal(t.room.messages.at(-1).text, '누가 쓰나요?');
+  assert.equal(t.room.issues.length, 0);
+  await t.says('회원');
+  const [first, second] = t.log.filter(c => c.who === 'moderator' && c.schema.title === 'next');
+  assert.ok(first.schema.properties.action.enum.includes('ask'));
+  assert.ok(!second.schema.properties.action.enum.includes('ask'));
+});
+
+test('지목된 부서만 말하고 QA가 마지막에 말한다', async () => {
+  const t = setup();
+  await t.says('앱');
+  assert.deepEqual(t.froms(), ['user', 'planning', 'finance', 'qa', 'moderator']);
+  const m = t.room.messages.find(x => x.from === 'planning');
+  assert.deepEqual([m.text, m.detail], ['planning 의견', 'planning 근거']);
+});
+
+test('첫 의견은 서로의 의견을 보지 않고 동시에 시작한다', async () => {
+  const release = [];
+  const wait = () => new Promise(r => release.push(() => r('의견')));
+  const t = setup({ dept: { planning: wait, finance: wait } });
+  await t.m.userMessage('앱');
+  await tick();
+  assert.equal(release.length, 2);
+  release.forEach(f => f());
+  await t.m.idle();
+  const [a, b] = t.log.filter(c => ['planning', 'finance'].includes(c.who));
+  assert.deepEqual(a.lines, b.lines);
+  assert.ok(!a.lines.join('\n').includes('의견'));
+});
+
+test('의견이 갈린 부서만 한 번 반박하고 replyTo가 붙는다', async () => {
+  const t = setup({ review: [{ rebuttals: [{ from: 'finance', to: 'planning', question: '비용은?' }] }] });
+  await t.says('앱');
+  assert.deepEqual(t.froms(), ['user', 'planning', 'finance', 'finance', 'qa', 'moderator']);
+  const planning = t.room.messages.find(x => x.from === 'planning');
+  const rebut = t.room.messages.filter(x => x.from === 'finance')[1];
+  assert.equal(rebut.replyTo, planning.id);
+});
+
+test('@재무팀이라고 쓰면 재무팀만 답한다', async () => {
+  const t = setup();
+  await t.says('앱');
+  const before = t.froms().length;
+  await t.says('@재무팀 비용 알려줘');
+  assert.deepEqual(t.froms().slice(before), ['user', 'finance']);
+});
+
+test('확인 전에는 결정이 저장되지 않는다', async () => {
+  const t = setup();
+  await t.says('앱');
+  await t.m.requestDecision(); await t.m.idle();
+  assert.equal(t.room.proposal.text, '경고만 준다');
+  assert.equal(t.room.decisions.length, 0);
+  await t.m.confirmDecision(false); await t.m.idle();
+  assert.deepEqual([t.room.proposal, t.room.decisions.length, t.room.issues[0].status], [null, 0, 'open']);
+});
+
+test('확인을 두 번 눌러도 결정은 하나다', async () => {
+  const t = setup();
+  await t.says('앱');
+  await t.m.requestDecision(); await t.m.requestDecision(); await t.m.idle();
+  await Promise.all([t.m.confirmDecision(true, '고친 결정'), t.m.confirmDecision(true)]); await t.m.idle();
+  assert.deepEqual(t.room.decisions.map(d => [d.id, d.text]), [['D-01', '고친 결정']]);
+  assert.equal(t.room.issues[0].status, 'decided');
+  assert.equal(t.log.filter(c => c.schema?.title === 'decision').length, 1);
+});
+
+test('답변 도중 온 사용자 말을 먼저 다루고 남은 단계는 건너뛴다', async () => {
+  let release;
+  let slow = true;
+  const t = setup({
+    next: [issue(), { action: 'consult', departments: ['dev'], text: '' }],
+    dept: { planning: () => slow ? new Promise(r => { release = () => r('늦은 의견'); }) : '의견' },
+  });
+  await t.m.userMessage('앱');
+  await tick();
+  await t.m.userMessage('잠깐, 경고만 주면?');
+  assert.equal(t.room.messages.at(-1).from, 'user');
+  release();
+  await t.m.idle();
+  assert.ok(t.room.messages.some(x => x.text === '늦은 의견'));
+  assert.ok(!t.froms().includes('qa'));
+  assert.equal(t.froms().at(-1), 'dev');
+});
+
+test('나중에를 고르면 deferred로 남고 다음 쟁점으로 간다', async () => {
+  const t = setup({ next: [issue('노쇼'), issue('결제')] });
+  await t.says('앱');
+  await t.m.defer(); await t.m.idle();
+  assert.deepEqual(t.room.issues.map(i => [i.title, i.status]), [['노쇼', 'deferred'], ['결제', 'open']]);
+});
+
+test('이전 결정을 바꾸면 supersedes가 기록되고 옛 결정은 유효 목록에서 빠진다', async () => {
+  const t = setup({ next: [issue('a'), issue('b'), issue('c')], decision: [{ text: '하나', supersedes: '' }, { text: '둘', supersedes: 'D-01' }] });
+  await t.says('앱');
+  for (let i = 0; i < 2; i++) {
+    await t.m.requestDecision(); await t.m.idle();
+    await t.m.confirmDecision(true); await t.m.idle();
+  }
+  assert.equal(t.room.decisions[1].supersedes, 'D-01');
+  const task = t.log.filter(c => c.schema?.title === 'next').at(-1).task;
+  assert.ok(task.includes('D-02') && !task.includes('D-01 하나'));
+});
+
+test('한 부서가 실패해도 나머지로 계속하고 다시 시도할 수 있다', async () => {
+  let fail = true;
+  const t = setup({ dept: { finance: () => { if (fail) throw new AiError('limit', '사용량 한도'); return '다시 성공'; } } });
+  await t.says('앱');
+  const err = t.room.messages.find(x => x.kind === 'error');
+  assert.equal(err.from, 'finance');
+  assert.match(err.text, /사용량 한도/);
+  assert.deepEqual(t.froms(), ['user', 'planning', 'qa', 'moderator']);
+  assert.ok(!t.log.at(-1).lines.join().includes('사용량 한도'));
+  fail = false;
+  await t.m.retry(err.id); await t.m.retry(err.id); await t.m.idle();
+  assert.equal(t.room.messages.filter(x => x.text === '다시 성공').length, 1);
+  assert.equal(err.retry, null);
+});
+
+test('진행자가 실패하면 멈추고 다시 시도하면 이어간다', async () => {
+  let n = 0;
+  const t = setup();
+  const real = t.m.agents.moderator;
+  t.m.agents.moderator = { ask: r => (n++ ? real.ask(r) : Promise.reject(new AiError('failed', '끊김'))) };
+  await t.says('앱');
+  const err = t.room.messages.at(-1);
+  assert.equal(err.kind, 'error');
+  await t.m.retry(err.id); await t.m.idle();
+  assert.equal(t.room.issues.length, 1);
+});
+
+test('빠진 항목이 있으면 finish 대신 다음 쟁점을 꺼낸다', async () => {
+  const t = setup({ next: [{ action: 'finish', text: '끝', missing: ['비용'] }, issue('비용')] });
+  await t.says('앱');
+  assert.equal(t.room.issues[0].title, '비용');
+  assert.ok(!t.room.messages.some(x => x.text === '끝'));
+});
+
+test('프로젝트 성격을 판단하면 채팅방에 알린다', async () => {
+  const t = setup({ next: [{ ...issue(), projectType: 'personal' }] });
+  await t.says('앱');
+  assert.equal(t.room.projectType, 'personal');
+  assert.ok(t.room.messages.some(x => x.from === 'system' && /개인 프로젝트/.test(x.text)));
+});

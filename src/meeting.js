@@ -1,0 +1,265 @@
+// 회의 순서를 통제한다. AI는 agents[역할].ask() 뒤에 있다.
+import { randomUUID } from 'node:crypto';
+import { ROLES, DEPARTMENTS } from './roles.js';
+
+export const PRD_ITEMS = ['해결할 문제', '사용자와 사용 상황', '만들 것과 만들지 않을 것', '기능과 합격 기준',
+  '화면 흐름', '데이터와 기술 조건', '예외 상황', '비용과 제약', '구현 순서'];
+
+const PICKABLE = DEPARTMENTS.filter(d => d !== 'qa'); // QA는 항상 마지막에 따로 부른다
+const str = { type: 'string' };
+const list = items => ({ type: 'array', items });
+const obj = (title, properties, required) => ({ title, type: 'object', properties, required });
+const nextSchema = actions => obj('next', {
+  action: { type: 'string', enum: actions }, text: str, title: str,
+  departments: list({ type: 'string', enum: PICKABLE }),
+  projectType: { type: 'string', enum: ['personal', 'commercial'] }, missing: list(str),
+}, ['action', 'text', 'missing']);
+const REVIEW = obj('review', { rebuttals: list(obj('rebuttal', {
+  from: { type: 'string', enum: PICKABLE }, to: { type: 'string', enum: PICKABLE }, question: str,
+}, ['from', 'to', 'question'])) }, ['rebuttals']);
+const SUMMARY = obj('summary', { text: str }, ['text']);
+const DECISION = obj('decision', { text: str, supersedes: str }, ['text', 'supersedes']);
+
+const name = from => from === 'user' ? '나' : from === 'system' ? '[기록]' : ROLES[from].name;
+
+export function transcript(room) {
+  return room.messages.filter(m => m.kind !== 'error').map(m =>
+    `${name(m.from)}: ${m.kind === 'issue' ? '[쟁점] ' : ''}${m.text}${m.detail ? `\n${m.detail}` : ''}`);
+}
+
+export function activeDecisions(room) {
+  const replaced = new Set(room.decisions.map(d => d.supersedes).filter(Boolean));
+  return room.decisions.filter(d => !replaced.has(d.id));
+}
+
+export class Meeting {
+  constructor({ room, save, emit, agents }) {
+    Object.assign(this, { room, save, emit, agents });
+    this.turn = 0;      // 사용자가 끼어들 때마다 올라가고, 진행 중인 라운드는 남은 단계를 버린다
+    this.chain = Promise.resolve();
+    this.deciding = false;
+  }
+
+  async idle() {
+    let seen;
+    do { seen = this.chain; await seen; } while (seen !== this.chain);
+  }
+
+  // AI를 부르는 일은 한 번에 하나만
+  run(job) {
+    this.chain = this.chain.then(job).catch(e => this.post('system', `오류: ${e.message}`, { kind: 'error' }));
+  }
+
+  async post(from, raw, extra = {}) {
+    const [text, ...rest] = String(raw).split(/^\s*---\s*$/m);
+    const message = { id: randomUUID(), at: new Date().toISOString(), from, kind: 'chat',
+      text: text.trim(), detail: rest.join('---').trim(), replyTo: null, retry: null, ...extra };
+    this.room.messages.push(message);
+    await this.save(this.room);
+    this.emit('message', message);
+    return message;
+  }
+
+  async changed() {
+    await this.save(this.room);
+    this.emit('room', this.room);
+  }
+
+  async call(who, task, schema) {
+    this.emit('typing', { from: who, on: true });
+    try {
+      return await this.agents[who].ask({ lines: transcript(this.room), task, schema });
+    } finally {
+      this.emit('typing', { from: who, on: false });
+    }
+  }
+
+  fail(who, error, retry) {
+    return this.post(who, `${name(who)} 호출에 실패했습니다: ${error.message}`, { kind: 'error', retry });
+  }
+
+  currentIssue() { return this.room.issues.findLast(i => i.status === 'open'); }
+
+  // 부서 한 곳의 발언. 실패하면 다시 시도 정보를 남기고 null
+  async speak(dept, task, replyTo = null) {
+    try {
+      return await this.post(dept, await this.call(dept, task), { replyTo });
+    } catch (e) {
+      await this.fail(dept, e, { step: 'dept', task, replyTo });
+      return null;
+    }
+  }
+
+  async userMessage(text) {
+    const turn = ++this.turn;
+    await this.post('user', text);
+    this.run(async () => {
+      if (turn !== this.turn) return; // 뒤에 온 말이 함께 처리한다
+      const mentioned = DEPARTMENTS.filter(d => text.includes('@' + ROLES[d].name.replace(/팀$/, '')));
+      if (mentioned.length) {
+        await Promise.all(mentioned.map(d => this.speak(d, `사용자의 마지막 말에 답해: ${text}`)));
+        return;
+      }
+      await this.respond(turn);
+    });
+  }
+
+  nextTask(extra) {
+    const decisions = activeDecisions(this.room).map(d => `${d.id} ${d.text}`).join('\n') || '없음';
+    const issues = this.room.issues.map(i => `${i.title} (${{ open: '논의 중', decided: '결정', deferred: '나중에' }[i.status]})`).join(', ') || '없음';
+    return `대화를 보고 다음 행동 하나를 고른다.
+ask: 회의를 시작하기에 정보가 부족할 때만, 질문을 한 번에 최대 3개.
+issue: 흐름에 맞는 새 쟁점 하나(title)와 답할 부서 2~3개(departments). 앞선 결정과 충돌하면 그 쟁점을 다시 꺼낸다.
+consult: 지금 쟁점에 대한 사용자의 말에 답할 부서를 고른다.
+choices: 선택지를 정리해 사용자에게 묻는다.
+finish: PRD 항목이 모두 채워졌을 때, 보고서로 정리할지 묻는다.
+text는 채팅방에 보일 짧은 말이다. missing에는 아직 정해지지 않은 PRD 항목을 모두 적는다.
+projectType은 개인 프로젝트면 personal, 수익 목적이면 commercial.
+PRD 항목: ${PRD_ITEMS.join(', ')}
+유효한 결정:\n${decisions}
+쟁점: ${issues}${extra ? `\n${extra}` : ''}`;
+  }
+
+  // 진행자에게 다음 행동을 묻고 실행한다
+  async respond(turn, extra = '') {
+    const actions = ['issue', 'consult', 'choices', 'finish'];
+    if (!this.room.asked && this.room.phase === 'intake') actions.unshift('ask');
+    let next;
+    try {
+      next = await this.call('moderator', this.nextTask(extra), nextSchema(actions));
+    } catch (e) {
+      await this.fail('moderator', e, { step: 'respond' });
+      return;
+    }
+    if (turn !== this.turn) return;
+
+    if (next.projectType && next.projectType !== this.room.projectType) {
+      this.room.projectType = next.projectType;
+      await this.post('system', next.projectType === 'personal'
+        ? '개인 프로젝트로 보고 진행합니다. 다르면 말씀해 주세요.'
+        : '수익 목적 프로젝트로 보고 진행합니다. 다르면 말씀해 주세요.', { kind: 'system' });
+    }
+
+    if (next.action === 'finish' && next.missing?.length && !extra) {
+      await this.respond(turn, `아직 빠진 항목이 있으니 finish 말고 issue를 골라: ${next.missing.join(', ')}`);
+      return;
+    }
+    if (next.action === 'ask') this.room.asked = true;
+
+    if (next.action === 'issue') {
+      const departments = [...new Set(next.departments ?? [])].filter(d => PICKABLE.includes(d)).slice(0, 3);
+      const issue = { id: randomUUID(), title: next.title || next.text,
+        departments: departments.length ? departments : ['planning', 'dev'], status: 'open' };
+      this.room.issues.push(issue);
+      this.room.phase = 'meeting';
+      this.emit('room', this.room);
+      if (next.text && next.text !== issue.title) await this.post('moderator', next.text);
+      await this.post('moderator', issue.title, { kind: 'issue' });
+      await this.round(issue, turn);
+    } else if (next.action === 'consult') {
+      const departments = (next.departments ?? []).filter(d => PICKABLE.includes(d));
+      if (next.text) await this.post('moderator', next.text);
+      await Promise.all(departments.map(d => this.speak(d, '사용자의 마지막 말에 네 부서 관점에서 답해.')));
+    } else {
+      await this.post('moderator', next.text);
+    }
+  }
+
+  // 첫 의견 → 갈리면 반박 → QA → 선택지 정리
+  async round(issue, turn) {
+    const task = `쟁점 "${issue.title}"에 대한 네 부서의 의견을 말해. 다른 부서와 상관없이 판단해.`;
+    const opinions = {};
+    // speak는 호출 시점의 대화를 쓰므로 동시에 시작하면 서로의 의견을 보지 않는다
+    await Promise.all(issue.departments.map(async d => { opinions[d] = await this.speak(d, task); }));
+    if (turn !== this.turn) return;
+
+    if (Object.values(opinions).filter(Boolean).length > 1) {
+      let rebuttals = [];
+      try {
+        ({ rebuttals } = await this.call('moderator',
+          '방금 부서 의견이 서로 갈리는지 본다. 갈리면 누가(from) 누구에게(to) 무엇을(question) 반박할지 최대 2개, 갈리지 않으면 빈 배열.', REVIEW));
+      } catch (e) {
+        await this.fail('moderator', e, null);
+      }
+      if (turn !== this.turn) return;
+      for (const r of rebuttals.slice(0, 2)) {
+        if (!opinions[r.from] || !opinions[r.to] || r.from === r.to) continue;
+        await this.speak(r.from, `${ROLES[r.to].name}의 의견에 답해: ${r.question}`, opinions[r.to].id);
+        if (turn !== this.turn) return;
+      }
+    }
+
+    await this.speak('qa', `쟁점 "${issue.title}"에 나온 의견을 앞선 결정과 대조해 모순, 예외 상황, 확인할 수 없는 조건을 짚어.`);
+    if (turn !== this.turn) return;
+    await this.summarize(turn);
+  }
+
+  async summarize(turn) {
+    try {
+      const { text } = await this.call('moderator', '갈린 선택지를 짧게 정리해 사용자에게 무엇을 고를지 물어. 네 의견은 넣지 마.', SUMMARY);
+      if (turn === this.turn) await this.post('moderator', text);
+    } catch (e) {
+      await this.fail('moderator', e, { step: 'summarize' });
+    }
+  }
+
+  async requestDecision() {
+    if (this.room.proposal || this.deciding) return;
+    const issue = this.currentIssue();
+    if (!issue) return;
+    this.deciding = true;
+    this.turn++;
+    this.run(async () => {
+      try {
+        const { text, supersedes } = await this.call('moderator',
+          `쟁점 "${issue.title}"에서 사용자가 정한 내용을 한 문장의 결정문으로 써. 사용자가 말하지 않은 내용은 넣지 마. 앞선 결정을 바꾸는 것이면 supersedes에 그 번호(D-01 형식), 아니면 빈 문자열.`, DECISION);
+        this.room.proposal = { issueId: issue.id, text, supersedes: this.room.decisions.some(d => d.id === supersedes) ? supersedes : null };
+        await this.changed();
+      } catch (e) {
+        await this.fail('moderator', e, null);
+      } finally {
+        this.deciding = false;
+      }
+    });
+  }
+
+  async confirmDecision(ok, editedText) {
+    const proposal = this.room.proposal;
+    if (!proposal) return;
+    this.room.proposal = null; // await 전에 비워 두 번 저장되지 않게 한다
+    if (!ok) return this.changed();
+    const decision = { id: `D-${String(this.room.decisions.length + 1).padStart(2, '0')}`, issueId: proposal.issueId,
+      text: editedText?.trim() || proposal.text, at: new Date().toISOString(), supersedes: proposal.supersedes };
+    this.room.decisions.push(decision);
+    this.room.issues.find(i => i.id === proposal.issueId).status = 'decided';
+    const turn = ++this.turn;
+    this.emit('room', this.room);
+    await this.post('system', `결정 ${decision.id}: ${decision.text}${decision.supersedes ? ` (${decision.supersedes} 대체)` : ''}`, { kind: 'system' });
+    this.run(() => turn === this.turn && this.respond(turn));
+  }
+
+  async defer() {
+    const issue = this.currentIssue();
+    if (!issue) return;
+    issue.status = 'deferred';
+    this.room.proposal = null;
+    const turn = ++this.turn;
+    this.emit('room', this.room);
+    await this.post('system', `"${issue.title}"는 나중에 정합니다.`, { kind: 'system' });
+    this.run(() => turn === this.turn && this.respond(turn));
+  }
+
+  async retry(messageId) {
+    const message = this.room.messages.find(m => m.id === messageId);
+    const retry = message?.retry;
+    if (!retry) return;
+    message.retry = null;
+    const turn = this.turn;
+    await this.changed();
+    this.run(() => {
+      if (retry.step === 'dept') return this.speak(message.from, retry.task, retry.replyTo);
+      if (retry.step === 'summarize') return this.summarize(turn);
+      return this.respond(this.turn);
+    });
+  }
+}

@@ -344,3 +344,27 @@ test('링크를 넣으면 자료조사팀이 읽어 자료로 만든다', async 
   assert.deepEqual(t.room.sources.map(s => [s.title, s.url, s.content]), [['문서', 'https://b.example/doc', '핵심 요약']]);
 });
 
+
+test('결정문은 선택지를 가리키지 말고 내용을 풀어 쓰라고 한다', async () => {
+  const t = setup();
+  await t.says('앱');
+  await t.m.requestDecision();
+  await t.m.idle();
+  const ask = t.log.find(c => c.schema?.title === 'decision');
+  assert.match(ask.task, /가리키지 말고/);
+  assert.match(ask.task, /고른 선택지의 내용/);
+});
+
+test('규칙 파일이 등록된 문서 방은 모든 부서에 양식을 묻지 말라고 알린다', async () => {
+  const t = setup();
+  t.m.reference = ['C:\\규칙\\과제 제출 형식.md', 'C:\\규칙\\과제 제출 형식 레퍼런스.hwpx'];
+  await t.says('과제');
+  assert.ok(t.log.length > 2);
+  for (const c of t.log) assert.match(c.task, /과제 제출 형식\.md, 과제 제출 형식 레퍼런스\.hwpx.*이미 등록.*쟁점으로 삼지/s);
+});
+
+test('규칙 파일이 없으면 등록 안내를 붙이지 않는다', async () => {
+  const t = setup();
+  await t.says('앱');
+  for (const c of t.log) assert.doesNotMatch(c.task, /이미 등록/);
+});

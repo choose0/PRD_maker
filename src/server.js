@@ -78,7 +78,7 @@ export function createApp({ store, makeAgents: make = makeAgents, idleMs, onIdle
         const agents = make(store.dir(id), room.type);
         const rules = rulesFile ? await loadRules(rulesFile, room.type) : '';
         const reference = rulesFile ? await referenceFiles(rulesFile, room.type) : [];
-        const meeting = new Meeting({ room, agents, emit, save: r => store.save(r) });
+        const meeting = new Meeting({ room, agents, emit, save: r => store.save(r), reference });
         if (room.verifying) room.verifying = false;
         if (room.busy) { // 지난번 실행이 답변 도중 꺼졌다
           room.busy = false;

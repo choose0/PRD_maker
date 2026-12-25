@@ -60,8 +60,8 @@ export function activeDecisions(room) {
 }
 
 export class Meeting {
-  constructor({ room, save, emit, agents }) {
-    Object.assign(this, { room, save, emit, agents });
+  constructor({ room, save, emit, agents, reference }) {
+    Object.assign(this, { room, save, emit, agents, reference });
     this.turn = 0;      // 사용자가 끼어들 때마다 올라가고, 진행 중인 라운드는 남은 단계를 버린다
     this.chain = Promise.resolve();
     this.queued = 0;
@@ -108,7 +108,9 @@ export class Meeting {
   async call(who, task, schema) {
     this.emit('typing', { from: who, on: true });
     try {
-      return await this.agents[who].ask({ lines: transcript(this.room), sources: sourceText(this.room), task, schema });
+      // 회의에는 규칙 파일 내용을 주지 않으므로, 등록돼 있다는 것만 알려 다시 달라고 하지 않게 한다
+      const rules = this.reference?.length && `\n문서 형식 규칙 파일(${this.reference.map(f => f.split(/[\\/]/).pop()).join(', ')})은 이미 등록되어 있고 설계서에 경로가 적힌다. 사용자에게 형식 규칙이나 양식을 올려 달라고 하지 말고, 그 내용은 지어내지 마. 문단 모양, 줄 간격, 출처 번호, 참고문헌 형식은 규칙 파일이 정하므로 쟁점으로 삼지 마.`;
+      return await this.agents[who].ask({ lines: transcript(this.room), sources: sourceText(this.room), task: task + (rules || ''), schema });
     } finally {
       this.emit('typing', { from: who, on: false });
     }
@@ -316,7 +318,7 @@ ${label} 항목: ${items.join(', ')}
       try {
         if (!issue.qa) await this.checkByQa(issue); // 끼어들어 건너뛴 검증
         const { decided, text, supersedes } = await this.call('moderator',
-          `쟁점 "${issue.title}"에서 사용자가 정한 내용을 한 문장의 결정문으로 써. 사용자가 말하지 않은 내용은 넣지 마. 앞선 결정을 바꾸는 것이면 supersedes에 그 번호(D-01 형식), 아니면 빈 문자열. 사용자가 이 쟁점에 대해 아직 아무것도 고르지 않았으면 decided는 false.`, DECISION);
+          `쟁점 "${issue.title}"에서 사용자가 정한 내용을 결정문으로 써. 대화를 못 본 사람도 알 수 있어야 하니 "누구 안", "1번", "제안한 6개"처럼 가리키지 말고, 사용자가 고른 선택지의 내용을 빠짐없이 풀어 써. 고르지 않은 내용은 넣지 마. 앞선 결정을 바꾸는 것이면 supersedes에 그 번호(D-01 형식), 아니면 빈 문자열. 사용자가 이 쟁점에 대해 아직 아무것도 고르지 않았으면 decided는 false.`, DECISION);
         if (decided === false) {
           await this.post('system', '이 쟁점에서 아직 고른 내용이 없습니다. 어느 쪽으로 할지 말씀해 주세요.', { kind: 'system' });
           return;

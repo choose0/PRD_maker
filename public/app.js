@@ -390,6 +390,21 @@ $('#view-prd').onclick = async () => {
 };
 $('#copy').onclick = () => navigator.clipboard.writeText(prdText).then(() => toast('복사했습니다'));
 $('#folder').onclick = () => post('open-folder');
+$('#save-as').onclick = async () => {
+  try {
+    const file = await showSaveFilePicker({
+      id: room.id.replaceAll('-', ''), // 방마다 마지막에 저장한 폴더에서 창이 열린다
+      suggestedName: `${room.title.replace(/[\\/:*?"<>|]/g, ' ').trim()} ${paper()}.md`,
+      types: [{ description: '마크다운', accept: { 'text/markdown': ['.md'] } }],
+    });
+    const out = await file.createWritable();
+    await out.write(prdText);
+    await out.close();
+    toast('저장했습니다');
+  } catch (e) {
+    if (e.name !== 'AbortError') toast(`저장하지 못했습니다: ${e.message}`); // AbortError는 창을 그냥 닫은 것
+  }
+};
 $('#close-prd').onclick = () => $('#prd').close();
 
 $('#source-form').onsubmit = async e => {

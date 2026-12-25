@@ -33,7 +33,7 @@
     <div id="typing"></div>
     <div id="proposal" hidden>
       <p>이렇게 결정할까요?</p>
-      <textarea id="proposal-text" rows="2" aria-label="결정문"></textarea>
+      <textarea id="proposal-text" rows="4" aria-label="결정문"></textarea>
       <label id="replace" hidden><input type="checkbox" id="replace-check"> <span id="replace-text"></span></label>
       <div class="actions">
         <button data-decision="confirm" class="primary">맞아요</button>
@@ -68,6 +68,7 @@
   <dialog id="prd">
     <div id="prd-text"></div>
     <div class="actions">
+      <button id="save-as">다른 이름으로 저장</button>
       <button id="copy">복사</button>
       <button id="folder">폴더 열기</button>
       <button id="close-prd" class="primary">닫기</button>

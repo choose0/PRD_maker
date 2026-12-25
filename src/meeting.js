@@ -37,6 +37,7 @@ export class Meeting {
     Object.assign(this, { room, save, emit, agents });
     this.turn = 0;      // 사용자가 끼어들 때마다 올라가고, 진행 중인 라운드는 남은 단계를 버린다
     this.chain = Promise.resolve();
+    this.queued = 0;
     this.deciding = false;
   }
 
@@ -45,9 +46,18 @@ export class Meeting {
     do { seen = this.chain; await seen; } while (seen !== this.chain);
   }
 
-  // AI를 부르는 일은 한 번에 하나만
+  // AI를 부르는 일은 한 번에 하나만. busy는 저장해 두어 중간에 꺼진 것을 알 수 있게 한다
   run(job) {
-    this.chain = this.chain.then(job).catch(e => this.post('system', `오류: ${e.message}`, { kind: 'error' }));
+    this.queued++;
+    this.room.busy = true;
+    this.chain = this.chain
+      .then(async () => { await this.changed(); await job(); })
+      .catch(e => this.post('system', `오류: ${e.message}`, { kind: 'error' }))
+      .finally(async () => {
+        if (--this.queued) return;
+        this.room.busy = false;
+        await this.changed();
+      });
   }
 
   async post(from, raw, extra = {}) {

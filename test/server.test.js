@@ -1,0 +1,144 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import { mkdtemp, readdir } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { createStore } from '../src/store.js';
+import { createApp } from '../src/server.js';
+
+const fakeAgents = (over = {}) => () => {
+  const say = text => ({ async ask() { return text; }, close() {} });
+  return {
+    moderator: { close() {}, async ask({ schema }) {
+      return { next: { action: 'issue', title: '노쇼', departments: ['dev'], text: '', missing: ['비용'] }, summary: { text: '어떻게?' }, decision: { text: '결정', supersedes: '' }, review: { rebuttals: [] } }[schema.title];
+    } },
+    planning: say('기획'), design: say('디자인'), dev: say('개발 의견'), finance: say('재무'), qa: say('QA'), legal: say('법무'),
+    describer: say('빨간 화면 캡처'), writer: say('# PRD'), checker: { close() {}, async ask() { return { problems: [] }; } },
+    ...over,
+  };
+};
+
+async function start(over, root) {
+  root ??= await mkdtemp(path.join(tmpdir(), 'prd-server-'));
+  const store = createStore(root);
+  const app = createApp({ store, makeAgents: fakeAgents(over), openFolder: () => {} });
+  await new Promise(r => app.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${app.address().port}`;
+  const call = async (method, url, body, headers) => {
+    const res = await fetch(base + url, { method, headers, body: body && (Buffer.isBuffer(body) ? body : JSON.stringify(body)) });
+    const text = await res.text();
+    return { status: res.status, body: res.headers.get('content-type')?.includes('json') ? JSON.parse(text) : text };
+  };
+  const newRoom = async () => (await call('POST', '/api/rooms', {})).body.id;
+  const until = async (id, ok) => {
+    for (let i = 0; i < 200; i++) {
+      const room = (await call('GET', `/api/rooms/${id}`)).body;
+      if (ok(room)) return room;
+      await new Promise(r => setTimeout(r, 10));
+    }
+    throw new Error('조건을 기다리다 시간 초과');
+  };
+  return { app, store, root, base, call, newRoom, until, stop: () => { app.closeAllConnections(); app.close(); } };
+}
+
+test('방을 만들고 말을 보내면 SSE로 답이 온다', async () => {
+  const s = await start();
+  const id = await s.newRoom();
+  const res = await fetch(`${s.base}/api/rooms/${id}/events`);
+  const reader = res.body.getReader();
+  await s.call('POST', `/api/rooms/${id}/message`, { text: '헬스장 예약 앱' });
+  let seen = '';
+  while (!seen.includes('개발 의견')) seen += new TextDecoder().decode((await reader.read()).value);
+  assert.match(seen, /event: message/);
+  const room = await s.until(id, r => !r.busy && r.messages.length);
+  assert.equal(room.title, '헬스장 예약 앱');
+  await reader.cancel();
+  s.stop();
+});
+
+test('다른 출처의 Origin이나 Host는 403이다', async () => {
+  const s = await start();
+  assert.equal((await s.call('GET', '/api/rooms', null, { origin: 'http://evil.example' })).status, 403);
+  const status = await new Promise(resolve => http.get({ host: '127.0.0.1', port: s.app.address().port, path: '/api/rooms', headers: { host: 'evil.example' } }, r => { r.resume(); resolve(r.statusCode); }));
+  assert.equal(status, 403);
+  assert.equal((await s.call('GET', '/api/rooms', null, { origin: s.base })).status, 200);
+  s.stop();
+});
+
+test('첨부는 자료 기록이 되고 이미지는 설명이 붙는다', async () => {
+  const s = await start();
+  const id = await s.newRoom();
+  await s.call('POST', `/api/rooms/${id}/files?name=memo.md`, Buffer.from('회원 100명'));
+  await s.call('POST', `/api/rooms/${id}/files?name=ref.png`, Buffer.from('png'));
+  const room = await s.until(id, r => r.messages.length === 2 && !r.busy);
+  assert.match(room.messages[0].text, /회원 100명/);
+  assert.match(room.messages[1].text, /빨간 화면 캡처/);
+  assert.equal(room.messages[1].kind, 'file');
+  assert.equal(room.files.length, 2);
+  assert.equal((await s.call('POST', `/api/rooms/${id}/files?name=a.exe`, Buffer.from('x'))).status, 400);
+  s.stop();
+});
+
+test('첨부가 10MB를 넘으면 413이고 파일이 남지 않는다', async () => {
+  const s = await start();
+  const id = await s.newRoom();
+  const res = await s.call('POST', `/api/rooms/${id}/files?name=a.md`, Buffer.alloc(10 * 1024 * 1024 + 1));
+  assert.equal(res.status, 413);
+  assert.deepEqual(await readdir(path.join(s.store.dir(id), 'files')), []);
+  s.stop();
+});
+
+test('정적 파일 경로로 public 밖을 읽을 수 없다', async () => {
+  const s = await start();
+  for (const url of ['/../package.json', '/..%2fpackage.json', '/src/server.js']) {
+    assert.equal((await s.call('GET', url)).status, 404, url);
+  }
+  assert.equal((await s.call('GET', '/api/health')).body.app, 'prd-maker');
+  s.stop();
+});
+
+test('서버를 다시 만들어도 회의를 이어간다', async () => {
+  const hang = { close() {}, ask: () => new Promise(() => {}) };
+  const first = await start({ dev: hang });
+  const id = await first.newRoom();
+  await first.call('POST', `/api/rooms/${id}/message`, { text: '앱' });
+  await first.until(id, r => r.issues.length);
+  first.stop();
+  const second = await start({}, first.root);
+  const room = (await second.call('GET', `/api/rooms/${id}`)).body;
+  const err = room.messages.at(-1);
+  assert.equal(err.kind, 'error');
+  assert.ok(err.retry);
+  await second.call('POST', `/api/rooms/${id}/retry`, { messageId: err.id });
+  await second.until(id, r => !r.busy && r.messages.some(m => m.from === 'moderator' && m.kind === 'chat'));
+  second.stop();
+});
+
+test('결정을 제안하고 확인하면 저장된다', async () => {
+  const s = await start();
+  const id = await s.newRoom();
+  await s.call('POST', `/api/rooms/${id}/message`, { text: '앱' });
+  await s.until(id, r => r.issues.length && !r.busy);
+  await s.call('POST', `/api/rooms/${id}/decision`, { action: 'propose' });
+  await s.until(id, r => r.proposal);
+  await s.call('POST', `/api/rooms/${id}/decision`, { action: 'confirm' });
+  await s.until(id, r => r.decisions.length === 1 && !r.busy);
+  s.stop();
+});
+
+test('PRD 작성 요청은 중복 실행되지 않고 결과를 읽을 수 있다', async () => {
+  let release, writes = 0;
+  const s = await start({ writer: { close() {}, ask: () => { writes++; return new Promise(r => { release = () => r('# 완성본'); }); } } });
+  const id = await s.newRoom();
+  const [a, b] = await Promise.all([1, 2].map(() => s.call('POST', `/api/rooms/${id}/finish`, {})));
+  assert.deepEqual([a.status, b.status].sort(), [202, 409]);
+  await s.until(id, () => release);
+  release();
+  // 가짜 작성자는 근거 없는 문서를 내므로 수정 요청이 한 번 더 온다
+  await s.until(id, () => writes === 2);
+  release();
+  await s.until(id, r => r.phase === 'done' && !r.busy);
+  assert.match((await s.call('GET', `/api/rooms/${id}/prd`)).body, /# 완성본/);
+  s.stop();
+});

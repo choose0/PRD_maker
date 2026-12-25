@@ -1,0 +1,75 @@
+// agy는 시작이 느려서(약 30초) 부서마다 하나씩 켜두고 대화를 이어간다
+import { spawn } from 'node:child_process';
+import { StringDecoder } from 'node:string_decoder';
+import { AiError, classify } from './claude.js';
+
+// agy는 전역 설정에 따라 PC의 아무 파일이나 읽는다. 이 실행에서만 모든 도구 접근을 막는다.
+const SETTINGS = JSON.stringify({
+  allowNonWorkspaceAccess: false,
+  permissions: { deny: ['read_file(*)', 'write_file(*)', 'command(*)', 'read_url(*)', 'execute_url(*)', 'mcp(*)'] },
+});
+
+export function createGemini({ system, cwd, model, spawnFn = spawn }) {
+  let session = null; // { proc, sent, pending }
+  let chain = Promise.resolve();
+
+  function start() {
+    const proc = spawnFn('agy', ['--sandbox', '--settings', SETTINGS, '--model', model,
+      '--input-format', 'stream-json', '--output-format', 'stream-json', '-p', ''], { cwd, windowsHide: true });
+    const s = { proc, sent: 0, pending: null };
+    const decoder = new StringDecoder('utf8');
+    let buf = '', err = '';
+    const die = message => {
+      if (session === s) session = null;
+      s.pending?.reject(new AiError(classify(message), `Gemini 호출 실패: ${message}`));
+    };
+    proc.stdout.on('data', chunk => {
+      buf += decoder.write(chunk);
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i); buf = buf.slice(i + 1);
+        let j;
+        try { j = JSON.parse(line); } catch { continue; }
+        if (j.event !== 'result' || !s.pending) continue;
+        if (j.result.status === 'SUCCESS') s.pending.resolve(j.result.response.trim());
+        else { die(j.result.error || j.result.status); proc.kill(); }
+      }
+    });
+    proc.stderr.on('data', d => { err = (err + d).slice(-500); });
+    proc.stdin.on('error', () => {});
+    proc.on('error', e => die(e.message));
+    proc.on('close', code => die(err.trim() || `종료 코드 ${code}`));
+    return s;
+  }
+
+  // 이미지는 받지 않는다: 첨부 설명이 대화(lines)에 이미 들어 있다
+  function send({ lines, task, timeoutMs = 120_000 }) {
+    const s = session ??= start();
+    const fresh = s.sent === 0;
+    const content = `${fresh ? system + '\n\n' : ''}${lines.slice(s.sent).join('\n')}\n\n[할 일]\n${task}`;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        if (session === s) session = null;
+        s.pending = null;
+        s.proc.kill();
+        reject(new AiError('timeout', 'Gemini 응답 시간이 초과됐습니다'));
+      }, timeoutMs);
+      const done = () => { clearTimeout(timer); s.pending = null; };
+      s.pending = {
+        resolve: v => { done(); s.sent = lines.length; resolve(v); }, // 성공했을 때만 보낸 것으로 친다
+        reject: e => { done(); reject(e); },
+      };
+      s.proc.stdin.write(JSON.stringify({ event: 'user', message: { role: 'user', content } }) + '\n');
+    });
+  }
+
+  return {
+    ask(request) {
+      const next = chain.then(() => send(request));
+      chain = next.catch(() => {});
+      return next;
+    },
+    warm() { session ??= start(); },
+    close() { session?.proc.kill(); session = null; },
+  };
+}

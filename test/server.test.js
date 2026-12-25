@@ -1,11 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { mkdtemp, readdir } from 'node:fs/promises';
+import { mkdtemp, readdir, rename } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createStore } from '../src/store.js';
 import { createApp } from '../src/server.js';
+import { sweep } from '../src/server.js';
 
 const fakeAgents = (over = {}) => () => {
   const say = text => ({ async ask() { return text; }, close() {} });
@@ -20,10 +21,11 @@ const fakeAgents = (over = {}) => () => {
   };
 };
 
-async function start(over, root) {
+async function start(over, root, drive) {
   root ??= await mkdtemp(path.join(tmpdir(), 'prd-server-'));
-  const store = createStore(root);
-  const app = createApp({ store, makeAgents: fakeAgents(over), openFolder: () => {} });
+  // 테스트가 진짜 휴지통을 쓰지 않게 한다
+  const store = createStore(root, { trash: from => rename(from, path.join(root, `trashed-${path.basename(from)}`)) });
+  const app = createApp({ store, drive, autosaveMs: 30, makeAgents: fakeAgents(over) });
   await new Promise(r => app.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${app.address().port}`;
   const call = async (method, url, body, headers) => {
@@ -265,14 +267,12 @@ test('문서 방은 파일을 검수하고 HWP는 PDF로 안내한다', async ()
   s.stop();
 });
 
-test('PDF 첨부는 내용을 옮겨 적고, 웹 검색은 방마다 끈다', async () => {
+test('PDF 첨부는 내용을 옮겨 적는다', async () => {
   const s = await start();
   const id = await s.newRoom();
   await s.call('POST', `/api/rooms/${id}/files?name=guide.pdf`, Buffer.from('%PDF'));
   const room = await s.until(id, r => r.messages.length === 1 && !r.busy);
   assert.match(room.messages[0].text, /빨간 화면 캡처/);
-  await s.call('POST', `/api/rooms/${id}/web`, { on: false });
-  assert.equal((await s.call('GET', `/api/rooms/${id}`)).body.web, false);
   s.stop();
 });
 
@@ -288,12 +288,10 @@ test('첨부와 메모는 자료가 되고 끄거나 지울 수 있다', async (
   await s.call('POST', `/api/rooms/${id}/source`, { action: 'remove', id: room.sources[1].id });
   room = (await s.call('GET', `/api/rooms/${id}`)).body;
   assert.deepEqual(room.sources.map(x => x.on), [false]);
-  await s.call('POST', `/api/rooms/${id}/web`, { on: false });
-  assert.equal((await s.call('POST', `/api/rooms/${id}/source`, { action: 'add', text: 'https://a.example' })).status, 400);
   s.stop();
 });
 
-test('목록의 제목과 설명을 고치고, 삭제하면 휴지통 폴더로 옮긴다', async () => {
+test('목록의 제목과 설명을 고치고, 삭제하면 휴지통으로 보낸다', async () => {
   const s = await start();
   const id = await s.newRoom();
   assert.equal((await s.call('POST', `/api/rooms/${id}/rename`, { title: '  ', note: '' })).status, 400);
@@ -304,7 +302,7 @@ test('목록의 제목과 설명을 고치고, 삭제하면 휴지통 폴더로 
   assert.equal((await s.call('POST', `/api/rooms/${id}/delete`, {})).status, 202);
   assert.deepEqual((await s.call('GET', '/api/rooms')).body, []);
   assert.equal((await s.call('GET', `/api/rooms/${id}`)).status, 404);
-  assert.deepEqual(await readdir(path.join(s.root, '.trash')), [id]);
+  assert.deepEqual((await readdir(s.root)).filter(n => n.startsWith('trashed-')), [`trashed-${id}`]);
   s.stop();
 });
 
@@ -349,4 +347,79 @@ test('작성 중에 취소하면 AI를 멈추고 아무것도 저장하지 않�
   assert.match(room.messages.at(-1).text, /취소/);
   assert.equal((await s.call('GET', `/api/rooms/${id}/prd`)).status, 404);
   s.stop();
+});
+
+test('답변이 끝나면 저절로 Drive에 올리고, 바뀐 것이 없으면 다시 올리지 않는다', async () => {
+  const sent = [];
+  const s = await start(undefined, undefined, { upload: async (room, prd) => (sent.push([room.messages.length, prd]), true) });
+  const id = await s.newRoom();
+  await s.call('POST', `/api/rooms/${id}/message`, { text: '새 말' });
+  const room = await s.until(id, r => !r.busy && r.backup);
+  assert.equal(room.backup, room.messages.at(-1).id);
+  await new Promise(r => setTimeout(r, 200));
+  assert.deepEqual(sent, [[room.messages.length, '']]);
+  assert.equal((await s.call('POST', `/api/rooms/${id}/backup`, {})).status, 200);
+  assert.equal(sent.length, 2);
+  await s.call('POST', `/api/rooms/${id}/finish`, {});
+  await s.until(id, r => !r.busy && r.hasPrd && r.backup === r.messages.at(-1).id);
+  assert.match(sent.at(-1)[1], /# PRD/);
+  s.stop();
+});
+
+test('저절로 올리기에 실패하면 한 번만 알리고, 버튼에는 오류를 돌려준다', async () => {
+  const s = await start(undefined, undefined, { upload: async () => { throw new Error('Google Drive 오류 (500)'); } });
+  const id = await s.newRoom();
+  await s.call('POST', `/api/rooms/${id}/message`, { text: '새 말' });
+  const note = /Drive에 올리지 못했습니다: Google Drive 오류 \(500\)/;
+  await s.until(id, r => !r.busy && r.messages.some(m => note.test(m.text)));
+  await new Promise(r => setTimeout(r, 200));
+  const room = (await s.call('GET', `/api/rooms/${id}`)).body;
+  assert.equal(room.messages.filter(m => note.test(m.text)).length, 1);
+  assert.equal((await s.call('POST', `/api/rooms/${id}/backup`, {})).status, 502);
+  s.stop();
+});
+
+test('Drive를 연결하지 않았으면 버튼을 눌러도 올리지 않는다', async () => {
+  const s = await start();
+  const id = await s.newRoom();
+  assert.equal((await s.call('POST', `/api/rooms/${id}/backup`, {})).status, 400);
+  s.stop();
+});
+
+test('Drive에서 불러온 회의는 되살아나고, 이미 있으면 거절한다', async () => {
+  const saved = {
+    id: '11111111-2222-3333-4444-555555555555', type: 'app', title: '옛 회의', createdAt: '2026-01-01T00:00:00.000Z', phase: 'writing',
+    projectType: null, issues: [], decisions: [], proposal: null, files: [{ name: '1-a.png' }],
+    messages: [{ id: 'm1', at: '2026-01-01T00:00:00.000Z', from: 'user', kind: 'chat', text: '옛 말' }],
+  };
+  const s = await start(undefined, undefined, { load: async () => ({ room: structuredClone(saved), prd: '# 옛 PRD' }) });
+  const res = await s.call('POST', '/api/drive', { folder: 'f1' });
+  assert.equal(res.status, 201);
+  const room = (await s.call('GET', `/api/rooms/${saved.id}`)).body;
+  assert.deepEqual([room.phase, room.files, room.messages.length], ['done', [], 2]);
+  assert.equal(room.backup, room.messages.at(-1).id);
+  assert.ok(room.restoredAt);
+  assert.equal((await s.call('GET', `/api/rooms/${saved.id}/prd`)).body, '# 옛 PRD');
+  assert.equal((await s.call('POST', '/api/drive', { folder: 'f1' })).status, 409);
+  s.stop();
+});
+
+test('30일 넘게 손대지 않았고 Drive에 최신 내용이 있는 회의만 지운다', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'prd-sweep-'));
+  const trashed = [];
+  const store = createStore(root, { trash: async from => trashed.push(path.basename(from)) });
+  const now = Date.parse('2026-12-31T00:00:00Z');
+  const make = async over => {
+    const room = await store.create('회의');
+    Object.assign(room, { messages: [{ id: 'm1', at: '2026-11-01T00:00:00Z' }], backup: 'm1' }, over);
+    await store.save(room);
+    return room.id;
+  };
+  const old = await make();
+  await make({ backup: undefined }); // 올린 적 없음
+  await make({ messages: [{ id: 'm1', at: '2026-11-01T00:00:00Z' }, { id: 'm2', at: '2026-11-02T00:00:00Z' }] }); // 올린 뒤 대화
+  await make({ messages: [{ id: 'm1', at: '2026-12-20T00:00:00Z' }] }); // 최근
+  await make({ restoredAt: '2026-12-20T00:00:00Z' }); // 최근에 불러옴
+  await sweep(store, now);
+  assert.deepEqual(trashed, [old]);
 });

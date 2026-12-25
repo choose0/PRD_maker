@@ -63,7 +63,7 @@ async function loadRooms() {
       } }),
       el('button', { text: '삭제', ariaLabel: `${r.title} 삭제`, onclick: () => {
         target = r;
-        $('#remove-text').textContent = `"${r.title}" 회의를 목록에서 지웁니다. 파일은 data\\.trash 폴더에 남습니다.`;
+        $('#remove-text').textContent = `"${r.title}" 회의를 목록에서 지웁니다. 파일은 Windows 휴지통으로 갑니다.`;
         $('#remove').showModal();
       } })))));
 }
@@ -109,14 +109,14 @@ function openRoom(id) {
   if (!id) {
     $('#title').textContent = '회의를 시작해 주세요';
     $('#typing').textContent = '';
-    for (const sel of ['#composer', '#notice', '#finish', '#cancel', '#view-prd']) $(sel).hidden = true;
+    for (const sel of ['#composer', '#notice', '#finish', '#cancel', '#view-prd', '#drive-save']) $(sel).hidden = true;
   }
   $('#cancel').hidden = true;
   $('#proposal').hidden = true;
   $('#decisions').hidden = true;
   $('#agenda').hidden = true;
   $('#record').hidden = true;
-  for (const id of ['#web', '#verify', '#sources-toggle']) $(id).hidden = true;
+  for (const id of ['#sources-toggle']) $(id).hidden = true;
   $('#record').classList.remove('open');
   $('#source-text').value = $('#link-text').value = '';
   $('#add-state').textContent = '';
@@ -241,10 +241,9 @@ function render() {
   $('#cancel').hidden = room.phase !== 'writing';
   $('#view-prd').hidden = !room.hasPrd;
   $('#view-prd').textContent = room.phase === 'done' ? 'PRD 보기' : 'PRD 보기 (이전 버전)';
+  $('#drive-save').hidden = !room.messages.length;
   renderVerifyEntry();
-  $('#web').hidden = false;
-  $('#web-check').checked = room.web !== false;
-  if ($('#mentions').dataset.room !== room.id + room.web) renderMentions();
+  if ($('#mentions').dataset.room !== room.id) renderMentions();
   renderCheck();
   const writing = room.phase === 'writing';
   for (const node of document.querySelectorAll('#composer button, #composer textarea, #composer input, #proposal button, #record input, #open-add, .drop')) node.disabled = writing;
@@ -276,8 +275,8 @@ function render() {
 }
 
 function renderMentions() {
-  $('#mentions').dataset.room = room.id + room.web;
-  $('#mentions').replaceChildren(...departmentsFor(room.type).filter(k => k !== 'research' || room.web !== false).map(k => el('button', {
+  $('#mentions').dataset.room = room.id;
+  $('#mentions').replaceChildren(...departmentsFor(room.type).map(k => el('button', {
     type: 'button', text: '@' + roles()[k].name,
     onclick: () => { $('#input').value = `@${roles()[k].name} ${$('#input').value}`; $('#input').focus(); },
   })));
@@ -289,11 +288,7 @@ const verdict = r => r.mine ?? r.status;
 function renderVerifyEntry() {
   const results = room.verify?.results ?? [];
   const failed = results.filter(r => verdict(r) === 'fail').length;
-  const label = room.verifying ? '검수 중...' : failed ? `결과물 검수 (실패 ${failed})` : '결과물 검수';
-  $('#verify').hidden = !room.issues.length;
-  $('#verify').textContent = label;
-  $('#verify').disabled = $('#verify-side').disabled = !room.hasPrd;
-  $('#verify').title = room.hasPrd ? '' : `PRD를 만든 뒤 검수할 수 있습니다`;
+  $('#verify-side').disabled = !room.hasPrd;
   const count = s => results.filter(r => verdict(r) === s).length;
   $('#check-summary').textContent = !room.hasPrd ? `PRD를 만들면, 그걸로 만든 결과물이 기준대로인지 확인합니다.`
     : room.verifying ? '검수 중입니다.'
@@ -376,6 +371,25 @@ async function upload(files) {
 }
 
 $('#new-room').onclick = () => $('#types').showModal();
+$('#close-drive').onclick = () => $('#drive').close();
+$('#open-drive').onclick = async () => {
+  $('#drive-list').replaceChildren();
+  $('#drive-state').textContent = '불러오는 중';
+  $('#drive').showModal();
+  const rooms = await api('drive');
+  $('#drive-state').textContent = !rooms ? '목록을 가져오지 못했습니다' : rooms.length ? '' : 'Drive에 올린 회의가 없습니다';
+  $('#drive-list').replaceChildren(...(rooms ?? []).map(r => el('li', {}, el('button', {
+    text: `${r.title} (${new Date(r.updated).toLocaleDateString('ko-KR')})`,
+    onclick: async () => {
+      $('#drive-state').textContent = '가져오는 중';
+      const got = await api('drive', { method: 'POST', body: JSON.stringify({ folder: r.folder }) });
+      if (!got) return void ($('#drive-state').textContent = '');
+      $('#drive').close();
+      await loadRooms();
+      location.hash = got.id;
+    },
+  }))));
+};
 $('#close-types').onclick = () => $('#types').close();
 $('#type-list').replaceChildren(...Object.entries(TYPES).map(([type, label]) => el('button', {
   type: 'button', text: label,
@@ -385,8 +399,7 @@ $('#type-list').replaceChildren(...Object.entries(TYPES).map(([type, label]) => 
     if (created) location.hash = created.id;
   },
 })));
-$('#web-check').onchange = e => post('web', { on: e.target.checked });
-$('#verify').onclick = $('#verify-side').onclick = () => {
+$('#verify-side').onclick = () => {
   if (!$('#folder-path').value && !isDoc(room.type)) $('#folder-path').value = room.verify?.target ?? '';
   renderCheck();
   $('#check').showModal();
@@ -464,6 +477,11 @@ $('#finish').onclick = async () => {
     return;
   }
 };
+$('#drive-save').onclick = async () => {
+  $('#drive-save').disabled = true;
+  if (await post('backup')) toast('Drive에 올렸습니다.');
+  $('#drive-save').disabled = false;
+};
 $('#view-prd').onclick = async () => {
   const text = await api(`rooms/${room.id}/prd`);
   if (text === null) return;
@@ -472,17 +490,11 @@ $('#view-prd').onclick = async () => {
   $('#prd').showModal();
 };
 $('#copy').onclick = () => navigator.clipboard.writeText(prdText).then(() => toast('복사했습니다'));
-$('#folder').onclick = () => post('open-folder');
-$('#save-as').onclick = async () => {
-  const dir = await pickFolder(room.id);
-  if (dir) await savePrd(dir, prdText);
-};
 $('#close-prd').onclick = () => $('#prd').close();
 
 for (const button of document.querySelectorAll('[data-add]')) {
   button.onclick = () => {
     $('#add-state').textContent = '';
-    $('#link-off').hidden = room.web !== false;
     $('#add').showModal();
   };
 }

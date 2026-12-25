@@ -95,3 +95,11 @@ test('[I-7] 필드가 빠진 채팅방이 있어도 목록이 나온다', async 
   await writeFile(path.join(s.dir(bad.id), 'room.json'), '{}');
   assert.deepEqual((await s.list()).map(r => r.title), ['정상']);
 });
+
+test('삭제하면 방 폴더를 휴지통 함수에 넘긴다', async () => {
+  const trashed = [];
+  const store = createStore(await mkdtemp(path.join(tmpdir(), 'prd-store-')), { trash: async from => trashed.push(from) });
+  const room = await store.create('지울 회의');
+  await store.remove(room.id);
+  assert.deepEqual(trashed, [store.dir(room.id)]);
+});

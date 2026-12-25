@@ -2,6 +2,8 @@
 import { mkdir, readFile, writeFile, readdir, rename } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 
 const KINDS = { '.txt': 'text', '.md': 'text', '.png': 'image', '.jpg': 'image', '.webp': 'image', '.pdf': 'pdf' };
 export const MAX_FILE = 10 * 1024 * 1024;
@@ -18,7 +20,12 @@ async function replace(from, to) {
   }
 }
 
-export function createStore(rootDir) {
+// Node에는 Windows 휴지통 기능이 없어 PowerShell로 보낸다. 경로는 환경 변수로 넘긴다.
+const recycle = target => promisify(execFile)('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+  "$ErrorActionPreference = 'Stop'; Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($env:PRD_TRASH, 'OnlyErrorDialogs', 'SendToRecycleBin')",
+], { env: { ...process.env, PRD_TRASH: target }, windowsHide: true });
+
+export function createStore(rootDir, { trash = recycle } = {}) {
   const root = path.resolve(rootDir);
   const queues = new Map(); // 채팅방별로 쓰기를 줄 세운다
 
@@ -60,6 +67,13 @@ export function createStore(rootDir) {
       return room;
     },
 
+    // Drive에서 가져온 회의를 되살린다
+    async restore(room, prd) {
+      await mkdir(path.join(dir(room.id), 'files'), { recursive: true });
+      if (prd) await writeFile(path.join(dir(room.id), 'PRD.md'), prd);
+      await save(room);
+    },
+
     async list() {
       await mkdir(root, { recursive: true });
       const rooms = await Promise.all((await readdir(root)).map(id => load(id).catch(() => null)));
@@ -86,11 +100,15 @@ export function createStore(rootDir) {
       });
     },
 
-    // 지우지 않고 .trash로 옮겨 실수해도 되살릴 수 있게 한다
+    // Windows 휴지통으로 보내 실수해도 되살릴 수 있게 한다
     async remove(id) {
-      const from = dir(id), trash = path.join(root, '.trash');
-      await mkdir(trash, { recursive: true });
-      return queue(id, () => replace(from, path.join(trash, id)));
+      const from = dir(id);
+      return queue(id, async () => {
+        // 폴더를 잡은 프로세스가 끝날 때까지 기다린다. 잡혀 있으면 이름 바꾸기가 실패한다.
+        await replace(from, from + '.del');
+        await replace(from + '.del', from);
+        await trash(from);
+      });
     },
 
     async savePrd(id, markdown) {

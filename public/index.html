@@ -12,6 +12,7 @@
     <h1><button type="button" id="home" title="첫 화면으로">PRD 회의실</button></h1>
     <ul id="rooms"></ul>
     <button id="new-room">+ 새 회의</button>
+    <button id="open-drive">Drive에서 불러오기</button>
   </aside>
   <main>
     <header>
@@ -20,11 +21,10 @@
         <p id="agenda" hidden></p>
       </div>
       <button id="sources-toggle" hidden aria-expanded="false">자료</button>
-      <label id="web" hidden title="자료조사팀이 웹에서 확인합니다"><input type="checkbox" id="web-check"> 웹 검색</label>
-      <button id="finish" hidden>PRD 만들기</button>
       <button id="cancel" hidden>작성 취소</button>
+      <button id="drive-save" hidden><img src="/drive.png" alt="" width="16" height="16">Drive에 올리기</button>
       <button id="view-prd" hidden>PRD 보기</button>
-      <button id="verify" hidden>결과물 검수</button>
+      <button id="finish" class="primary" hidden>PRD 만들기</button>
     </header>
     <ul id="usage" hidden aria-label="남은 사용량"></ul>
     <button id="notice" hidden aria-expanded="false"></button>
@@ -70,9 +70,7 @@
   <dialog id="prd">
     <div id="prd-text"></div>
     <div class="actions">
-      <button id="save-as">저장</button>
       <button id="copy">복사</button>
-      <button id="folder">폴더 열기</button>
       <button id="close-prd" class="primary">닫기</button>
     </div>
   </dialog>
@@ -81,6 +79,12 @@
     <div id="type-list"></div>
     <div class="actions"><button id="close-types">취소</button></div>
   </dialog>
+  <dialog id="drive" aria-labelledby="drive-title">
+    <h3 id="drive-title">Drive에서 불러오기</h3>
+    <p id="drive-state" role="status"></p>
+    <ul id="drive-list"></ul>
+    <div class="actions"><button id="close-drive" class="primary">닫기</button></div>
+  </dialog>
   <dialog id="add" aria-labelledby="add-title">
     <h3 id="add-title">자료 추가</h3>
     <div id="add-body">
@@ -88,7 +92,6 @@
       <form id="link-form">
         <label for="link-text">링크</label>
         <div class="row"><input id="link-text" placeholder="주소를 붙여넣고 Enter"><button>넣기</button></div>
-        <small id="link-off" hidden>링크를 읽으려면 웹 검색을 켜 주세요.</small>
       </form>
       <form id="source-form">
         <label for="source-text">메모</label>

@@ -1,12 +1,13 @@
 // 127.0.0.1에서만 여는 로컬 서버. 화면은 SSE로 갱신한다.
 import http from 'node:http';
-import { spawn } from 'node:child_process';
 import { readFile, writeFile, mkdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createStore, MAX_FILE } from './store.js';
 import { Meeting } from './meeting.js';
 import { writePrd } from './prd.js';
+import { createDrive } from './drive.js';
+import { randomUUID } from 'node:crypto';
 import { verify, checkFolder } from './verify.js';
 import { createClaude } from './ai/claude.js';
 import { createGemini } from './ai/gemini.js';
@@ -22,6 +23,7 @@ const STATIC = {
   '/': ['index.html', 'text/html'], '/style.css': ['style.css', 'text/css'], '/app.js': ['app.js', 'text/javascript'], '/roles.js': ['../src/roles.js', 'text/javascript'],
   '/style.js': ['../src/style.js', 'text/javascript'],
   '/pretendard.woff2': ['pretendard.woff2', 'font/woff2'],
+  '/drive.png': ['drive.png', 'image/png'],
 };
 
 export function makeAgents(cwd, type) {
@@ -66,8 +68,20 @@ const json = async req => {
   catch (e) { throw e.status ? e : fail(400, '잘못된 요청'); }
 };
 
+const KEEP_MS = 30 * 24 * 60 * 60 * 1000;
+
+// 30일 넘게 손대지 않은 회의를 휴지통으로 보낸다. Drive에 최신 내용이 있는 것만.
+export async function sweep(store, now = Date.now()) {
+  for (const { id } of await store.list()) {
+    const room = await store.load(id);
+    const last = room.messages.at(-1);
+    if (!room.backup || last?.id !== room.backup) continue;
+    if (now - Math.max(Date.parse(last.at), Date.parse(room.restoredAt ?? 0)) > KEEP_MS) await store.remove(id);
+  }
+}
+
 export function createApp({ store, makeAgents: make = makeAgents, idleMs, onIdle, rulesFile,
-  openFolder = dir => spawn('explorer.exe', [dir]), usage = async () => [] }) {
+  usage = async () => [], drive, autosaveMs = 3000 }) {
   const rooms = new Map(); // id → Promise<{meeting, agents, clients}>
   const windows = new Set(); // 열려 있는 창마다 하나
 
@@ -76,7 +90,11 @@ export function createApp({ store, makeAgents: make = makeAgents, idleMs, onIdle
       const opening = (async () => {
         const room = await store.load(id).catch(() => { throw fail(404, '없는 채팅방'); });
         const clients = new Set();
-        const emit = (type, data) => clients.forEach(res => res.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`));
+        const entry = { clients };
+        const emit = (type, data) => {
+          clients.forEach(res => res.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`));
+          if (drive) autosave(entry, id);
+        };
         const agents = make(store.dir(id), room.type);
         const rules = rulesFile ? await loadRules(rulesFile, room.type) : '';
         const reference = rulesFile ? await referenceFiles(rulesFile, room.type) : [];
@@ -87,7 +105,7 @@ export function createApp({ store, makeAgents: make = makeAgents, idleMs, onIdle
           if (room.phase === 'writing') room.phase = 'meeting';
           await meeting.post('system', '중단된 응답이 있습니다.', { kind: 'error', retry: { step: 'respond' } });
         }
-        return { meeting, agents, clients, rules, reference };
+        return Object.assign(entry, { meeting, agents, rules, reference });
       })();
       rooms.set(id, opening);
       opening.catch(() => rooms.delete(id));
@@ -120,6 +138,40 @@ export function createApp({ store, makeAgents: make = makeAgents, idleMs, onIdle
       await meeting.post('system', `자료 ${file.name}: ${note}`, { kind: 'file', sourceId: source.id });
     });
     return file;
+  }
+
+  // 올렸으면 true, Drive를 연결하지 않았으면 false. 같은 회의는 한 번에 하나씩 올린다.
+  function backup(entry, id) {
+    const job = (entry.uploading ?? Promise.resolve()).catch(() => {}).then(async () => {
+      const { meeting } = entry;
+      const room = meeting.room;
+      if (entry.gone) return false;
+      const last = room.messages.at(-1)?.id;
+      const prd = room.hasPrd ? await readFile(path.join(store.dir(id), 'PRD.md'), 'utf8') : '';
+      if (!await drive?.upload(room, prd)) return false;
+      room.backup = last; // 이 뒤로 대화가 없으면 Drive가 최신이다
+      await meeting.changed();
+      return true;
+    });
+    entry.uploading = job;
+    return job;
+  }
+
+  // 답변이 끝나고 잠깐 조용하면 저절로 올린다
+  function autosave(entry, id) {
+    clearTimeout(entry.timer);
+    entry.timer = setTimeout(async () => {
+      const room = entry.meeting?.room;
+      const last = room?.messages.at(-1);
+      if (entry.gone || room.busy || last?.id === room.backup || last?.drive || !room.messages.some(m => m.from === 'user')) return;
+      try {
+        await backup(entry, id);
+      } catch (e) {
+        await entry.meeting.post('system', `Google Drive에 올리지 못했습니다: ${e.message}`, { kind: 'error', drive: true })
+          .catch(err => console.error('저장 실패:', err.message));
+      }
+    }, autosaveMs);
+    entry.timer.unref();
   }
 
   function finish(entry, id) {
@@ -202,6 +254,24 @@ export function createApp({ store, makeAgents: make = makeAgents, idleMs, onIdle
       req.on('close', () => windows.delete(res));
       return;
     }
+    if (url.pathname === '/api/drive') {
+      if (!drive) throw fail(400, 'Google Drive를 연결하지 않았습니다');
+      const failed = e => { throw fail(e.status ?? 502, e.message); };
+      if (req.method === 'GET') return send(200, await drive.list().catch(failed));
+      if (req.method === 'POST') {
+        const { folder } = await json(req);
+        const { room, prd } = await drive.load(String(folder ?? '')).catch(failed);
+        const valid = /^[0-9a-f-]{36}$/.test(room.id) && typeof room.title === 'string' && Array.isArray(room.messages);
+        if (!valid) throw fail(502, 'Drive의 회의 데이터가 깨졌습니다');
+        if ((await store.list()).some(r => r.id === room.id)) throw fail(409, '이미 목록에 있는 회의입니다');
+        const note = { id: randomUUID(), at: new Date().toISOString(), from: 'system', kind: 'system',
+          text: 'Google Drive에서 불러왔습니다. 첨부 파일 원본은 다시 올려야 합니다.', detail: '', replyTo: null, retry: null };
+        room.messages.push(note);
+        Object.assign(room, { phase: room.phase === 'writing' ? 'done' : room.phase, busy: false, verifying: false, files: [], restoredAt: note.at, backup: note.id });
+        await store.restore(room, prd);
+        return send(201, { id: room.id });
+      }
+    }
     if (url.pathname === '/api/rooms') {
       if (req.method === 'GET') return send(200, await store.list());
       if (req.method === 'POST') {
@@ -233,7 +303,7 @@ export function createApp({ store, makeAgents: make = makeAgents, idleMs, onIdle
     }
     if (req.method === 'POST') {
       // 작성 중에 결정이나 자료가 바뀌면 문서와 검사 기준이 어긋난다
-      if (meeting.room.phase === 'writing' && !['open-folder', 'cancel'].includes(action)) throw fail(409, 'PRD를 작성 중입니다');
+      if (meeting.room.phase === 'writing' && action !== 'cancel') throw fail(409, 'PRD를 작성 중입니다');
       if (action === 'files') {
         return send(201, await attach(entry, id, url.searchParams.get('name') ?? '', await body(req, MAX_FILE)));
       }
@@ -251,15 +321,25 @@ export function createApp({ store, makeAgents: make = makeAgents, idleMs, onIdle
         startVerify(entry, id, { dir, file: name });
         return send(202, {});
       }
+      if (action === 'backup') {
+        if (!await backup(entry, id).catch(e => { throw fail(502, `Google Drive에 올리지 못했습니다: ${e.message}`); })) {
+          throw fail(400, 'Google Drive를 연결하지 않았습니다. README의 연결 방법을 봐 주세요');
+        }
+        return send(200, {});
+      }
       const data = await json(req);
       if (action === 'rename') {
         const title = String(data.title ?? '').trim().slice(0, 80);
         if (!title) throw fail(400, '제목을 넣어 주세요');
         meeting.room.title = title;
         meeting.room.note = String(data.note ?? '').trim().slice(0, 200);
+        delete meeting.room.backup; // Drive에는 옛 제목이 남아 있다
         await meeting.changed();
       } else if (action === 'delete') {
         if (meeting.room.busy) throw fail(409, '응답이 끝난 뒤에 삭제해 주세요');
+        entry.gone = true;
+        clearTimeout(entry.timer);
+        await entry.uploading?.catch(() => {});
         rooms.delete(id);
         Object.values(agents).forEach(a => a.close()); // 방 폴더를 잡고 있는 프로세스를 끝낸다
         clients.forEach(c => c.end());
@@ -270,7 +350,6 @@ export function createApp({ store, makeAgents: make = makeAgents, idleMs, onIdle
         else if (data.action === 'remove') await meeting.changeSource(data.id, { remove: true });
         else if (data.action !== 'add' || !text) throw fail(400, '내용이 없습니다');
         else if (!/^https?:\/\/\S+$/.test(text)) await meeting.addSource({ kind: 'memo', title: text.split('\n')[0].slice(0, 40), content: text });
-        else if (meeting.room.web === false) throw fail(400, '웹 검색을 켜야 링크를 읽을 수 있습니다');
         else meeting.addLink(text);
       } else if (action === 'cancel') {
         if (meeting.room.phase !== 'writing') throw fail(409, '작성 중이 아닙니다');
@@ -282,9 +361,6 @@ export function createApp({ store, makeAgents: make = makeAgents, idleMs, onIdle
         const result = meeting.room.verify?.results.find(r => r.id === data.id);
         if (!result || ![null, 'pass', 'fail'].includes(data.mark)) throw fail(400, '잘못된 요청');
         result.mine = data.mark;
-        await meeting.changed();
-      } else if (action === 'web') {
-        meeting.room.web = !!data.on;
         await meeting.changed();
       } else if (action === 'message') {
         const text = String(data.text ?? '').trim();
@@ -299,7 +375,6 @@ export function createApp({ store, makeAgents: make = makeAgents, idleMs, onIdle
         else throw fail(400, '잘못된 요청');
       } else if (action === 'retry') await meeting.retry(data.messageId);
       else if (action === 'finish') finish(entry, id);
-      else if (action === 'open-folder') openFolder(store.dir(id));
       else throw fail(404, '없는 주소');
       return send(202, {});
     }
@@ -335,8 +410,10 @@ export function createApp({ store, makeAgents: make = makeAgents, idleMs, onIdle
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
-  const store = createStore(path.join(HERE, '..', 'data'));
-  const app = createApp({ store, idleMs: 60_000, onIdle: () => process.exit(0), usage: cached(readUsage, 60_000), rulesFile: path.join(HERE, '..', 'data', 'rules.json') });
+  const data = path.join(HERE, '..', 'data');
+  const store = createStore(data);
+  await sweep(store).catch(e => console.error(`오래된 회의를 정리하지 못했습니다: ${e.message}`));
+  const app = createApp({ store, drive: createDrive(data), idleMs: 60_000, onIdle: () => process.exit(0), usage: cached(readUsage, 60_000), rulesFile: path.join(HERE, '..', 'data', 'rules.json') });
   app.on('error', e => { console.error(`서버를 열 수 없습니다: ${e.message}`); process.exit(1); });
   app.listen(PORT, '127.0.0.1', () => console.log(`http://127.0.0.1:${PORT}`));
 }

@@ -312,17 +312,6 @@ test('문서 방은 문서 부서와 설계서 항목으로 진행한다', async
   assert.match(next.task, /목차/);
 });
 
-test('웹 검색을 끄면 자료조사팀을 부르지 않는다', async () => {
-  const t = setup({ next: [issue('기존 서비스', ['research', 'dev'])] });
-  t.room.web = false;
-  await t.says('앱');
-  assert.ok(!t.froms().includes('research'));
-  await t.says('@자료조사 찾아줘');
-  assert.ok(!t.froms().includes('research'));
-  const next = t.log.find(c => c.who === 'moderator' && c.schema.title === 'next');
-  assert.ok(!next.schema.properties.departments.items.enum.includes('research'));
-});
-
 test('자료조사 답의 출처는 자료로 쌓이고, 켜 둔 자료만 모두에게 전달된다', async () => {
   const found = { text: '비슷한 앱이 있습니다', sources: [
     { title: '예약 앱\n소개', url: 'https://a.example/x', summary: '월 1만원' },

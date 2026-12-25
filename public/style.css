@@ -5,7 +5,7 @@
   --board: #1f3b34; --board-sub: #b3c8c0; --seal: #b3261e; --seal-tint: #fdf4f3;
   --lift: 0 1px 2px rgb(23 32 29 / .08);
 }
-* { box-sizing: border-box; margin: 0; }
+* { box-sizing: border-box; margin: 0; scrollbar-width: none; }
 [hidden] { display: none !important; }
 body { display: flex; height: 100vh; font: 16px/1.65 "Pretendard", "Malgun Gothic", sans-serif; letter-spacing: -.005em; color: var(--ink); background: var(--floor); overflow: hidden; word-break: keep-all; }
 button, .button { font: inherit; font-size: 15px; font-weight: 500; padding: 7px 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--sheet); color: var(--ink); cursor: pointer; white-space: nowrap; }
@@ -21,6 +21,7 @@ aside:not(#record) { width: 248px; flex: none; display: flex; flex-direction: co
 aside h1 { padding: 18px 18px 14px; }
 #home { font-size: 21px; font-weight: 800; letter-spacing: -.02em; padding: 0; border: 0; background: none; color: #fff; }
 #new-room { margin: 0 14px 14px; order: 0; background: #fff; border-color: #fff; color: var(--board); font-weight: 700; }
+#open-drive { order: 2; flex: none; margin: 8px 14px 14px; background: none; border-color: rgb(255 255 255 / .4); color: #fff; }
 #rooms { order: 1; list-style: none; padding: 0 8px 8px; flex: 1; overflow-y: auto; border-top: 1px solid rgb(255 255 255 / .16); padding-top: 8px; }
 #rooms .open-room { display: block; width: 100%; border: 0; text-align: left; padding: 9px 12px; margin-bottom: 2px; background: none; color: #fff; }
 #rooms li { position: relative; }
@@ -154,9 +155,14 @@ body.dragging main { outline: 3px dashed var(--board); outline-offset: -6px; }
 #usage small { grid-column: 1 / -1; font-size: 13px; }
 #usage .low b { color: var(--seal); }
 #usage .low meter::-webkit-meter-optimum-value { background: var(--seal); }
-#web { flex: none; font-size: 14.5px; color: var(--sub); white-space: nowrap; cursor: pointer; }
 dialog h3 { font-size: 20px; font-weight: 800; padding: 12px 24px; }
 #types { width: min(420px, 92vw); }
+#drive-save img { vertical-align: -3px; margin-right: 6px; }
+#drive { width: min(520px, 92vw); }
+#drive-state { padding: 0 24px 8px; color: var(--sub); }
+#drive-state:empty { display: none; }
+#drive-list { list-style: none; max-height: 50vh; overflow-y: auto; padding: 0 24px 14px; }
+#drive-list button { width: 100%; text-align: left; margin-bottom: 6px; white-space: normal; }
 #type-list { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 0 24px 16px; }
 #type-list button { padding-block: 16px; font-size: 16px; font-weight: 700; }
 #check-body { max-height: 70vh; overflow-y: auto; padding: 0 24px 14px; overflow-wrap: anywhere; }
@@ -207,8 +213,6 @@ button.danger { background: var(--seal); border-color: var(--seal); color: #fff;
 .pick span { display: block; font-size: 14px; font-weight: 400; color: var(--sub); }
 body.dragging .pick { background: #dfe9e4; }
 
-#verify { border: 2px solid var(--board); color: var(--board); font-weight: 700; }
-#verify:disabled { border-color: var(--line); color: var(--sub); }
 #check-card { margin-bottom: 26px; padding: 12px; background: var(--sheet); border: 2px solid var(--board); border-radius: 12px; }
 #check-card h3 { padding: 0 0 4px; }
 #check-card p { font-size: 14px; color: var(--sub); margin-bottom: 8px; }

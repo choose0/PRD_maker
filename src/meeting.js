@@ -9,8 +9,7 @@ export const PRD_ITEMS = ['해결할 문제', '사용자와 사용 상황', '만
 export const DOC_ITEMS = ['목적과 독자', '핵심 메시지', '제출 조건(분량, 형식, 기한)', '목차', '장별 내용과 합격 기준',
   '표, 그림, 디자인', '자료와 출처'];
 
-// 웹 검색을 끈 방에서는 자료조사팀을 부르지 않는다
-const callable = room => departmentsFor(room.type).filter(d => d !== 'research' || room.web !== false);
+const callable = room => departmentsFor(room.type);
 // QA는 항상 마지막에 따로 부른다
 const pickable = room => callable(room).filter(d => d !== 'qa');
 const str = { type: 'string' };

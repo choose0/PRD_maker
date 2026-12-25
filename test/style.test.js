@@ -7,7 +7,6 @@ import { STYLE, plain } from '../src/style.js';
 import { loadRules, referenceFiles } from '../src/rules.js';
 import { rolesFor } from '../src/roles.js';
 import { writePrd } from '../src/prd.js';
-import { criteria } from '../src/verify.js';
 import { Meeting } from '../src/meeting.js';
 
 const DOTS = /[\u00B7\u2022\u30FB\u2027\u2219\u22C5\u318D]/;
@@ -63,28 +62,24 @@ test('문서 설계서 맨 위에서 규칙 파일과 레퍼런스 파일의 경
   assert.ok(markdown.indexOf(template) > 0 && markdown.indexOf(template) < markdown.indexOf('# 설계서'));
 });
 
-test('작성 결과는 걸러서 저장하고 글쓰기 규칙과 형식 규칙을 붙인다', async () => {
+test('문서 설계서에는 규칙 글을 붙이지 않고 작성 AI에게도 주지 않는다. 앱 PRD에는 글쓰기 규칙을 붙인다', async () => {
   const seen = [];
   const writer = { async ask(req) { seen.push(req); return '# 설계서\n\u2022 가\u00B7나'; } };
   const checker = { async ask() { return { problems: [] }; } };
   const room = { type: 'report', title: 'a', issues: [], decisions: [], messages: [] };
   const { markdown } = await writePrd({ room, writer, checker, rules: '표는 가로선만 쓴다' });
   assert.match(markdown, /- 가, 나/);
-  assert.match(seen[0].lines.join('\n'), /표는 가로선만/);
-  assert.match(markdown, /## 글쓰기 규칙[\s\S]*표는 가로선만/);
-  assert.deepEqual(criteria(markdown).map(c => c.id), ['F-00-1', 'F-00-2', 'F-00-3']);
+  assert.ok(!seen[0].lines.join('\n').includes('표는 가로선만'));
+  assert.ok(!/글쓰기 규칙\n|표는 가로선만|F-00/.test(markdown));
   const app = await writePrd({ room: { ...room, type: 'app' }, writer, checker });
   assert.match(app.markdown, /## 글쓰기 규칙/);
-  assert.deepEqual(criteria(app.markdown), []);
 });
 
-test('부서 발언은 걸러서 남기고, 형식 규칙을 함께 전달하며, 내 말은 그대로 둔다', async () => {
-  const log = [];
+test('부서 발언은 걸러서 남기고, 내 말은 그대로 둔다', async () => {
   const room = { type: 'report', messages: [], issues: [], decisions: [] };
-  const agents = { editorial: { async ask(req) { log.push(req); return '근거\u00B7결론 \u2014 앞에 \u{1F600}'; } } };
-  const m = new Meeting({ room, agents, save: async () => {}, emit: () => {}, rules: '표는 가로선만 쓴다' });
+  const agents = { editorial: { async ask() { return '근거\u00B7결론 \u2014 앞에 \u{1F600}'; } } };
+  const m = new Meeting({ room, agents, save: async () => {}, emit: () => {} });
   await m.userMessage('@편집 가\u00B7나');
   await m.idle();
   assert.deepEqual(room.messages.map(x => x.text), ['@편집 가\u00B7나', '근거, 결론, 앞에']);
-  assert.match(log[0].sources, /표는 가로선만/);
 });

@@ -2,7 +2,7 @@
 import { stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { plain } from './style.js';
+import { STYLE_CRITERIA, plain } from './style.js';
 
 const fail = message => Object.assign(new Error(message), { status: 400 });
 
@@ -46,18 +46,21 @@ async function inside(dir, file) {
 }
 
 // file이 있으면 문서 검수, 없으면 dir 폴더의 코드 검수
-export async function verify({ markdown, checker, dir, file, previous = [] }) {
+export async function verify({ markdown, checker, dir, file, previous = [], rules = '' }) {
   const list = criteria(markdown);
   if (!list.length) throw new Error('PRD에서 합격 기준(F-01-1 형식)을 찾지 못했습니다');
+  // 문서 검수는 설계서에 적지 않은 문체 기준과 형식 규칙 파일 내용을 여기서 더한다
+  if (file) {
+    const own = criteria([...STYLE_CRITERIA, ...(rules ? ["F-00-3 '문서 형식 규칙'에 적은 항목을 지킨다"] : [])].join('\n'));
+    list.push(...own.filter(c => !list.some(x => x.id === c.id)));
+  }
   const before = new Map(previous.map(r => [r.id, r.mine ?? r.status]));
   const where = file
     ? `완성 문서는 현재 폴더의 ${file} 이다. Read로 읽어 (PDF는 pages 없이 전체를 읽어). pass의 reason에는 근거가 있는 쪽이나 문단을 적어.`
     : '현재 폴더가 구현한 코드다. Glob, Grep, Read로 찾아 읽어. pass면 file(폴더 기준 상대 경로)과 line에 근거 위치를 적어.';
-  // 문서 검수는 PRD 끝에 붙은 형식 규칙 전문을 함께 본다
-  const rules = file && markdown.split('\n### 문서 형식 규칙\n')[1]?.split('\n### 글쓰기 합격 기준')[0];
   const failed = list.filter(c => before.get(c.id) === 'fail').map(c => c.id);
   const { results } = await checker.ask({
-    lines: ['[합격 기준]', ...list.map(c => `${c.id} ${c.text}`), ...(rules ? ['[문서 형식 규칙]', rules] : [])],
+    lines: ['[합격 기준]', ...list.map(c => `${c.id} ${c.text}`), ...(file && rules ? ['[문서 형식 규칙]', rules] : [])],
     task: `${where}\n${RULES}${failed.length ? `\n지난번에 실패한 ${failed.join(', ')}부터 꼼꼼히 봐.` : ''}`,
     schema: SCHEMA, cwd: dir, tools: file ? 'Read' : 'Read,Glob,Grep', timeoutMs: 900_000,
   });

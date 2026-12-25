@@ -136,12 +136,3 @@ test('켜 둔 자료만 작성자에게 주고, 참고 자료 목록은 코드�
   assert.match(markdown, /## 참고 자료\n- 메모\n- 통계: https:\/\/k\.example\n/);
 });
 
-test('문서 방의 작성자에게는 형식 규칙을 본문에 옮겨 적지 말라고 하고, 검수 항목을 하나 붙인다', async () => {
-  const f = fakes([good]);
-  const doc = { ...room, type: 'report' };
-  const { markdown } = await writePrd({ room: doc, ...f, rules: '표는 3개까지' });
-  assert.match(f.calls.writer[0].lines.join('\n'), /옮겨 적지/);
-  assert.match(markdown, /F-00-3 /);
-  const without = await writePrd({ room: doc, ...fakes([good]) });
-  assert.ok(!without.markdown.includes('F-00-3'));
-});

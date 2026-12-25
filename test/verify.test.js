@@ -46,7 +46,7 @@ test('문서 검수는 읽기만 켜고, 이전에 실패한 항목을 먼저 �
   ]);
   const previous = [{ id: 'F-01-2', status: 'manual', mine: 'fail' }];
   const results = await verify({ markdown: PRD, checker: c, dir: '.', file: 'a.pdf', previous });
-  assert.deepEqual(results.map(r => [r.id, r.status, r.before ?? null]), [['F-01-2', 'fail', 'fail'], ['F-01-1', 'pass', null], ['F-01-3', 'manual', null]]);
+  assert.deepEqual(results.filter(r => !r.id.startsWith('F-00')).map(r => [r.id, r.status, r.before ?? null]), [['F-01-2', 'fail', 'fail'], ['F-01-1', 'pass', null], ['F-01-3', 'manual', null]]);
   assert.equal(c.calls[0].tools, 'Read');
   assert.match(c.calls[0].task, /a\.pdf/);
 });
@@ -69,9 +69,11 @@ test('사용자 폴더와 다른 드라이브의 폴더는 그 이유로 거절�
   await assert.rejects(checkFolder('Q:\\project'), /폴더가 없습니다/);
 });
 
-test('문서 검수는 PRD 끝의 형식 규칙을 검수 AI에게 함께 준다', async () => {
-  const markdown = `${PRD}\n\n### 문서 형식 규칙\n### 표\n표는 3개까지\n\n### 글쓰기 합격 기준\n- F-00-3 형식 규칙을 지킨다\n`;
+test('문서 검수는 프로그램의 글쓰기 기준과 형식 규칙 파일 내용을 함께 본다', async () => {
   const c = checker([]);
-  await verify({ markdown, checker: c, dir: '.', file: 'a.pdf' });
+  const results = await verify({ markdown: PRD, checker: c, dir: '.', file: 'a.pdf', rules: '표는 3개까지' });
+  assert.deepEqual(results.map(r => r.id).slice(-3), ['F-00-1', 'F-00-2', 'F-00-3']);
   assert.match(c.calls[0].lines.join('\n'), /표는 3개까지/);
+  const code = await verify({ markdown: PRD, checker: checker([]), dir: '.' });
+  assert.ok(!code.some(r => r.id.startsWith('F-00')));
 });

@@ -344,12 +344,3 @@ test('링크를 넣으면 자료조사팀이 읽어 자료로 만든다', async 
   assert.deepEqual(t.room.sources.map(s => [s.title, s.url, s.content]), [['문서', 'https://b.example/doc', '핵심 요약']]);
 });
 
-test('문서 형식 규칙은 편집팀, 디자인팀, QA팀에게만 전달된다', async () => {
-  const log = [];
-  const agent = who => ({ async ask(req) { log.push({ who, ...req }); return '의견'; } });
-  const agents = Object.fromEntries(['editorial', 'design', 'qa', 'planning', 'moderator'].map(k => [k, agent(k)]));
-  const room = { id: 'r', type: 'report', phase: 'meeting', messages: [], issues: [], decisions: [], proposal: null, files: [] };
-  const m = new Meeting({ room, agents, rules: '표는 3개까지', save: async () => {}, emit: () => {} });
-  for (const k of Object.keys(agents)) await m.call(k, '말해');
-  assert.deepEqual(log.filter(c => c.sources.includes('표는 3개까지')).map(c => c.who), ['editorial', 'design', 'qa']);
-});

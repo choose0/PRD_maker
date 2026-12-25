@@ -78,7 +78,7 @@ export function createApp({ store, makeAgents: make = makeAgents, idleMs, onIdle
         const agents = make(store.dir(id), room.type);
         const rules = rulesFile ? await loadRules(rulesFile, room.type) : '';
         const reference = rulesFile ? await referenceFiles(rulesFile, room.type) : [];
-        const meeting = new Meeting({ room, agents, emit, rules, save: r => store.save(r) });
+        const meeting = new Meeting({ room, agents, emit, save: r => store.save(r) });
         if (room.verifying) room.verifying = false;
         if (room.busy) { // 지난번 실행이 답변 도중 꺼졌다
           room.busy = false;
@@ -120,7 +120,7 @@ export function createApp({ store, makeAgents: make = makeAgents, idleMs, onIdle
     return file;
   }
 
-  function finish({ meeting, agents, rules, reference }, id) {
+  function finish({ meeting, agents, reference }, id) {
     const room = meeting.room;
     if (room.phase === 'writing') throw fail(409, '이미 작성 중입니다');
     const before = room.phase === 'done' ? 'done' : 'meeting';
@@ -128,7 +128,7 @@ export function createApp({ store, makeAgents: make = makeAgents, idleMs, onIdle
     meeting.turn++;
     meeting.run(async () => {
       try {
-        const { markdown, problems } = await writePrd({ room, writer: agents.writer, checker: agents.checker, rules, reference });
+        const { markdown, problems } = await writePrd({ room, writer: agents.writer, checker: agents.checker, reference });
         const file = await store.savePrd(id, markdown);
         room.phase = 'done';
         room.hasPrd = true;
@@ -144,13 +144,13 @@ export function createApp({ store, makeAgents: make = makeAgents, idleMs, onIdle
   }
 
   // target: { dir } 코드 폴더, 또는 { dir, file } 완성 문서
-  function startVerify({ meeting, agents }, id, { dir, file }) {
+  function startVerify({ meeting, agents, rules }, id, { dir, file }) {
     const room = meeting.room;
     room.verifying = true;
     meeting.run(async () => {
       try {
         const markdown = await readFile(path.join(store.dir(id), 'PRD.md'), 'utf8');
-        const results = await verify({ markdown, checker: agents.verifier, dir, file, previous: room.verify?.results });
+        const results = await verify({ markdown, checker: agents.verifier, dir, file, rules, previous: room.verify?.results });
         room.verify = { target: file ?? dir, at: new Date().toISOString(), results };
         const count = s => results.filter(r => r.status === s).length;
         await meeting.post('system', `검수 완료: 통과 ${count('pass')}, 실패 ${count('fail')}, 직접 확인 ${count('manual')}`, { kind: 'system' });

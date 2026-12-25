@@ -52,6 +52,7 @@ const json = async req => {
 export function createApp({ store, makeAgents: make = makeAgents, idleMs, onIdle,
   openFolder = dir => spawn('explorer.exe', [dir]) }) {
   const rooms = new Map(); // id → Promise<{meeting, agents, clients}>
+  const windows = new Set(); // 열려 있는 창마다 하나
 
   function open(id) {
     if (!rooms.has(id)) {
@@ -135,6 +136,13 @@ export function createApp({ store, makeAgents: make = makeAgents, idleMs, onIdle
       return send(200, await readFile(path.join(HERE, '..', 'public', file)), type);
     }
     if (url.pathname === '/api/health') return send(200, { app: 'prd-maker' });
+    if (url.pathname === '/api/alive') {
+      res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
+      res.write(':\n\n');
+      windows.add(res);
+      req.on('close', () => windows.delete(res));
+      return;
+    }
     if (url.pathname === '/api/rooms') {
       if (req.method === 'GET') return send(200, await store.list());
       if (req.method === 'POST') return send(201, await store.create((await json(req)).title || '새 PRD'));
@@ -206,7 +214,7 @@ export function createApp({ store, makeAgents: make = makeAgents, idleMs, onIdle
     let since = Date.now();
     const timer = setInterval(async () => {
       const entries = await Promise.all(rooms.values()).catch(() => []);
-      if (entries.some(e => e.clients.size || e.meeting.room.busy)) since = Date.now();
+      if (windows.size || entries.some(e => e.meeting.room.busy)) since = Date.now();
       else if (Date.now() - since >= idleMs) { clearInterval(timer); await closeAgents(); onIdle?.(); }
     }, Math.min(5000, idleMs));
   }

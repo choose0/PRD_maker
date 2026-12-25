@@ -18,7 +18,7 @@ const REVIEW = obj('review', { rebuttals: list(obj('rebuttal', {
   from: { type: 'string', enum: PICKABLE }, to: { type: 'string', enum: PICKABLE }, question: str,
 }, ['from', 'to', 'question'])) }, ['rebuttals']);
 const SUMMARY = obj('summary', { text: str }, ['text']);
-const DECISION = obj('decision', { text: str, supersedes: str }, ['text', 'supersedes']);
+const DECISION = obj('decision', { decided: { type: 'boolean' }, text: str, supersedes: str }, ['decided', 'text', 'supersedes']);
 
 const name = from => from === 'user' ? '나' : from === 'system' ? '[기록]' : ROLES[from].name;
 
@@ -61,7 +61,8 @@ export class Meeting {
   }
 
   async post(from, raw, extra = {}) {
-    const [text, ...rest] = String(raw).split(/^\s*---\s*$/m);
+    const plain = from === 'user' ? String(raw) : String(raw).replaceAll('**', '');
+    const [text, ...rest] = plain.split(/^\s*---\s*$/m);
     const message = { id: randomUUID(), at: new Date().toISOString(), from, kind: 'chat',
       text: text.trim(), detail: rest.join('---').trim(), replyTo: null, retry: null, ...extra };
     this.room.messages.push(message);
@@ -132,8 +133,11 @@ PRD 항목: ${PRD_ITEMS.join(', ')}
 
   // 진행자에게 다음 행동을 묻고 실행한다
   async respond(turn, extra = '') {
-    const actions = ['issue', 'consult', 'choices', 'finish'];
+    // 열린 쟁점은 사용자가 결정하거나 미루기 전까지 넘어가지 않는다
+    const open = this.currentIssue();
+    const actions = open ? ['consult', 'choices'] : ['issue', 'consult', 'choices', 'finish'];
     if (!this.room.asked && this.room.phase === 'intake') actions.unshift('ask');
+    if (open) extra = `지금 쟁점 "${open.title}"은 아직 결정 전이다. consult 또는 choices만 골라. 사용자가 방향을 정한 것 같으면 choices로 [결정] 버튼을 눌러 달라고 안내해. ${extra}`;
     let next;
     try {
       next = await this.call('moderator', this.nextTask(extra), nextSchema(actions));
@@ -149,6 +153,8 @@ PRD 항목: ${PRD_ITEMS.join(', ')}
         ? '개인 프로젝트로 보고 진행합니다. 다르면 말씀해 주세요.'
         : '수익 목적 프로젝트로 보고 진행합니다. 다르면 말씀해 주세요.', { kind: 'system' });
     }
+
+    if (!actions.includes(next.action)) next = { ...next, action: 'choices' };
 
     if (next.action === 'finish' && next.missing?.length && !extra) {
       await this.respond(turn, `아직 빠진 항목이 있으니 finish 말고 issue를 골라: ${next.missing.join(', ')}`);
@@ -221,8 +227,12 @@ PRD 항목: ${PRD_ITEMS.join(', ')}
     this.turn++;
     this.run(async () => {
       try {
-        const { text, supersedes } = await this.call('moderator',
-          `쟁점 "${issue.title}"에서 사용자가 정한 내용을 한 문장의 결정문으로 써. 사용자가 말하지 않은 내용은 넣지 마. 앞선 결정을 바꾸는 것이면 supersedes에 그 번호(D-01 형식), 아니면 빈 문자열.`, DECISION);
+        const { decided, text, supersedes } = await this.call('moderator',
+          `쟁점 "${issue.title}"에서 사용자가 정한 내용을 한 문장의 결정문으로 써. 사용자가 말하지 않은 내용은 넣지 마. 앞선 결정을 바꾸는 것이면 supersedes에 그 번호(D-01 형식), 아니면 빈 문자열. 사용자가 이 쟁점에 대해 아직 아무것도 고르지 않았으면 decided는 false.`, DECISION);
+        if (decided === false) {
+          await this.post('system', '이 쟁점에서 아직 고른 내용이 없습니다. 어느 쪽으로 할지 말씀해 주세요.', { kind: 'system' });
+          return;
+        }
         this.room.proposal = { issueId: issue.id, text, supersedes: this.room.decisions.some(d => d.id === supersedes) ? supersedes : null };
         await this.changed();
       } catch (e) {

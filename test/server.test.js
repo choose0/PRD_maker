@@ -142,3 +142,20 @@ test('PRD 작성 요청은 중복 실행되지 않고 결과를 읽을 수 있�
   assert.match((await s.call('GET', `/api/rooms/${id}/prd`)).body, /# 완성본/);
   s.stop();
 });
+
+test('창이 연결돼 있으면 끝나지 않고, 닫히면 스스로 끝난다', async () => {
+  const store = createStore(await mkdtemp(path.join(tmpdir(), 'prd-idle-')));
+  let ended = false;
+  const app = createApp({ store, makeAgents: fakeAgents(), idleMs: 100, onIdle: () => { ended = true; } });
+  await new Promise(r => app.listen(0, '127.0.0.1', r));
+  const abort = new AbortController();
+  const res = await fetch(`http://127.0.0.1:${app.address().port}/api/alive`, { signal: abort.signal });
+  assert.equal(res.status, 200);
+  await new Promise(r => setTimeout(r, 350));
+  assert.equal(ended, false);
+  abort.abort();
+  await new Promise(r => setTimeout(r, 350));
+  assert.equal(ended, true);
+  app.closeAllConnections();
+  app.close();
+});

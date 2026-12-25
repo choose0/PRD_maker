@@ -181,5 +181,6 @@ $('#copy').onclick = () => navigator.clipboard.writeText($('#prd-text').textCont
 $('#folder').onclick = () => post('open-folder');
 $('#close-prd').onclick = () => $('#prd').close();
 
+new EventSource('/api/alive'); // 창이 열려 있는 동안 서버가 꺼지지 않게 한다
 window.onhashchange = () => openRoom(location.hash.slice(1));
 openRoom(location.hash.slice(1));

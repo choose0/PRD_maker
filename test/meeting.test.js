@@ -185,3 +185,26 @@ test('프로젝트 성격을 판단하면 채팅방에 알린다', async () => {
   assert.equal(t.room.projectType, 'personal');
   assert.ok(t.room.messages.some(x => x.from === 'system' && /개인 프로젝트/.test(x.text)));
 });
+
+test('열린 쟁점이 있으면 결정하기 전에는 다음 쟁점이나 마무리로 가지 않는다', async () => {
+  const t = setup({ next: [issue('a'), issue('b')] }); // 진행자가 형식을 어기고 issue를 내도 막는다
+  await t.says('앱');
+  await t.says('첫 번째 안이 좋아');
+  const task = t.log.filter(c => c.schema?.title === 'next').at(-1);
+  assert.deepEqual(task.schema.properties.action.enum, ['consult', 'choices']);
+  assert.deepEqual(t.room.issues.map(i => i.title), ['a']);
+});
+
+test('사용자가 정하지 않았으면 결정 카드를 띄우지 않고 알린다', async () => {
+  const t = setup({ decision: [{ decided: false, text: '아직 정하지 않았다', supersedes: '' }] });
+  await t.says('앱');
+  await t.m.requestDecision(); await t.m.idle();
+  assert.equal(t.room.proposal, null);
+  assert.match(t.room.messages.at(-1).text, /아직 고른 내용이 없/);
+});
+
+test('말풍선에 마크다운 강조 기호를 남기지 않는다', async () => {
+  const t = setup({ dept: { planning: () => '**핵심** 의견' } });
+  await t.says('앱');
+  assert.equal(t.room.messages.find(x => x.from === 'planning').text, '핵심 의견');
+});

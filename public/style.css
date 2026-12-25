@@ -23,7 +23,7 @@ aside h1 { font-size: 21px; font-weight: 800; letter-spacing: -.02em; padding: 1
 #rooms { order: 1; list-style: none; padding: 0 8px 8px; flex: 1; overflow-y: auto; border-top: 1px solid rgb(255 255 255 / .16); padding-top: 8px; }
 #rooms button { display: block; width: 100%; border: 0; text-align: left; padding: 9px 12px; margin-bottom: 2px; background: none; color: #fff; }
 #rooms button:hover { background: rgb(255 255 255 / .08); }
-#rooms button[aria-current="true"] { background: rgb(255 255 255 / .16); box-shadow: inset 3px 0 0 #fff; }
+#rooms button[aria-current="true"] { background: rgb(255 255 255 / .16); }
 #rooms b, #rooms small { display: block; overflow: hidden; text-overflow: ellipsis; }
 #rooms b { font-weight: 600; }
 #rooms small { font-size: 13.5px; font-weight: 400; color: var(--board-sub); }
@@ -47,7 +47,7 @@ header { display: flex; gap: 12px; align-items: center; padding: 12px 24px; back
 .welcome h3 { font-size: 28px; font-weight: 800; }
 .welcome > p { color: var(--sub); margin-top: 6px; }
 .steps { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 30px 0; text-align: left; counter-reset: step; }
-.steps li { counter-increment: step; padding: 16px 18px; background: var(--sheet); border: 1px solid var(--line); border-top: 4px solid var(--board); border-radius: 10px; box-shadow: var(--lift); }
+.steps li { counter-increment: step; padding: 16px 18px; background: var(--sheet); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--lift); }
 .steps b { display: block; font-size: 18px; font-weight: 800; }
 .steps b::before { content: counter(step) ". "; color: var(--seal); }
 .steps span { font-size: 14.5px; color: var(--sub); }

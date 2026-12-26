@@ -1,6 +1,7 @@
 // PRD를 만들 때 회의 기록과 PRD를 Google Drive에 올린다.
 // 사용자 계정의 Apps Script(apps-script/Code.gs)에 보내면 스크립트가 저장한다. 설정은 data/google.json
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import { optionLines } from './meeting.js';
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import path from 'node:path';
@@ -22,7 +23,7 @@ export function recordMarkdown(room) {
     '## 결정',
     room.decisions.map(d => `- ${d.id} ${d.text}`).join('\n') || '없음',
     '## 대화',
-    ...room.messages.map(m => [`### ${name(m.from)}`, m.text, m.detail].filter(Boolean).join('\n\n')),
+    ...room.messages.map(m => [`### ${name(m.from)}`, m.text, m.detail, optionLines(m)].filter(Boolean).join('\n\n')),
   ].join('\n\n') + '\n';
 }
 

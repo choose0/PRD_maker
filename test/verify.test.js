@@ -77,3 +77,8 @@ test('문서 검수는 프로그램의 글쓰기 기준과 형식 규칙 파일 
   const code = await verify({ markdown: PRD, checker: checker([]), dir: '.' });
   assert.ok(!code.some(r => r.id.startsWith('F-00')));
 });
+
+test('2단계부터의 기준은 단계를 붙여 뽑는다', () => {
+  const staged = '### F-01 예약\n단계: 1\n합격 기준:\n- F-01-1 예약된다\n### F-02 알림\n단계: 2\n합격 기준:\n- F-02-1 알림이 온다\n';
+  assert.deepEqual(criteria(staged).map(c => c.text), ['예약된다', '[2단계] 알림이 온다']);
+});

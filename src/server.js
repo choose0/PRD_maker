@@ -372,6 +372,7 @@ export function createApp({ store, makeAgents: make = makeAgents, idleMs, onIdle
         else if (data.action === 'confirm') await meeting.confirmDecision(true, data.text, { issueId: data.issueId, replace: data.replace });
         else if (data.action === 'reject') await meeting.confirmDecision(false);
         else if (data.action === 'defer') await meeting.defer();
+        else if (data.action === 'choose') await meeting.choose(data.messageId, data.picks);
         else throw fail(400, '잘못된 요청');
       } else if (action === 'retry') await meeting.retry(data.messageId);
       else if (action === 'finish') finish(entry, id);

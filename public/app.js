@@ -1,15 +1,17 @@
-import { rolesFor, departmentsFor, isDoc, TYPES } from '/roles.js';
+import { rolesFor, departmentsFor, isDoc, TYPES, MODELS } from '/roles.js';
 
 const $ = s => document.querySelector(s);
 const COLORS = { moderator: '#33475b', planning: '#1f6b40', design: '#99285f', dev: '#1f5a99', finance: '#875407', qa: '#ab2424', legal: '#5b35a8', research: '#0f6370', editorial: '#1f6b40', reader: '#875407' };
-const MODEL = { claude: 'Claude', gemini: 'Gemini' };
-const SHORT = { moderator: '진행', planning: '기획', design: '디자인', dev: '개발', finance: '재무', qa: 'QA', legal: '법무', research: '조사', editorial: '편집', reader: '독자' };
+// 'gemini-4-neon-low' → 'Gemini 4 Neon', 'sonnet' → 'Claude Sonnet'
+const title = id => id.replace(/-(low|medium|high)$/, '').split('-').map(w => w[0].toUpperCase() + w.slice(1)).join(' ');
+const MODEL = { claude: `Claude ${title(MODELS.claude)}`, gemini: title(MODELS.gemini) };
+const SHORT = { moderator: '진행', planning: '기획', design: '디자인', dev: '개발', finance: '재무', qa: '점검', legal: '법무', research: '조사', editorial: '편집', reader: '독자' };
 const VERDICT = { pass: '통과', fail: '실패', manual: '직접 확인' };
 // 방 종류에 따라 부서와 결과물 이름이 다르다
 const roles = () => rolesFor(room?.type);
 const STATUS = { open: '논의 중', decided: '결정', deferred: '나중에' };
 let room = null, source = null, alive = null, prdText = '';
-const expanded = new Set(), typing = new Set();
+const expanded = new Set(), typing = new Set(), picked = new Set();
 
 // AI가 만든 글은 항상 textContent로만 넣는다
 function el(tag, props = {}, ...children) {
@@ -159,7 +161,8 @@ function bubble(m) {
   const box = el('div', { class: 'body' },
     target && el('span', { class: 'quote', text: `↪ ${roles()[target.from]?.name ?? '나'}에게 답장: ${target.text}` }),
     el('span', { text: m.text }),
-    m.detail && expanded.has(m.id) && el('div', { class: 'detail', text: m.detail }),
+    m.detail && expanded.has(m.id) && el('div', { class: 'detail' }, ...markdown(m.detail)),
+    m.options && choices(m),
     m.detail && el('button', { class: 'more', text: expanded.has(m.id) ? '접기' : '전체보기', onclick: () => { expanded.has(m.id) ? expanded.delete(m.id) : expanded.add(m.id); render(); } }));
   if (m.from === 'user') return el('div', { class: 'message user' }, box, el('time', { text: time(m.at) }));
   const role = roles()[m.from];
@@ -167,6 +170,21 @@ function bubble(m) {
     el('div', {}, el('div', { class: 'who' }, el('b', { text: role.name }), el('small', { text: role.tools ? `${MODEL[role.ai]} 웹 검색` : MODEL[role.ai] }), el('time', { text: time(m.at) })), box));
   node.style.setProperty('--c', COLORS[m.from]);
   return node;
+}
+
+// 가장 최근 선택지이고 아직 결정 전일 때만 고를 수 있다
+function choices(m) {
+  const live = !room.proposal && m === room.messages.findLast(x => x.options)
+    && room.issues.some(i => i.id === m.issueId && i.status === 'open');
+  const key = i => `${m.id}:${i}`;
+  const picks = () => m.options.map((o, i) => i).filter(i => picked.has(key(i)));
+  const submit = live && el('button', { class: 'primary', text: '선택한 안으로 결정', disabled: !picks().length,
+    onclick: () => post('decision', { action: 'choose', messageId: m.id, picks: picks() }) });
+  return el('div', { class: 'choices' }, ...m.options.map((o, i) => el('label', {},
+    live && el('input', { type: 'checkbox', checked: picked.has(key(i)),
+      onchange: e => { e.target.checked ? picked.add(key(i)) : picked.delete(key(i)); submit.disabled = !picks().length; } }),
+    el('b', { text: 'ABCDEF'[i] }),
+    el('div', {}, el('strong', { text: o.title }), el('p', { text: o.detail })))), submit);
 }
 
 function badge(key) {
@@ -326,10 +344,11 @@ function fixRequest() {
   return `PRD의 아래 합격 기준이 충족되지 않았습니다. 이 항목만 고쳐 주세요.\n\n${lines.join('\n')}\n`;
 }
 
-// PRD 보기용 최소 표시: 제목, 목록, 인용만. 글은 textContent로 넣는다
+// PRD와 펼친 설명의 최소 표시: 제목, 목록, 인용, 표만. 글은 textContent로 넣는다
 function markdown(text) {
   const nodes = [];
   let quoted = null; // 이어지는 인용 줄은 상자 하나로 묶는다
+  let table = null;
   for (const line of text.split(/\r?\n/)) {
     const plain = line.replace(/\*\*/g, '');
     const quote = plain.match(/^> ?(.*)/);
@@ -339,6 +358,14 @@ function markdown(text) {
       continue;
     }
     quoted = null;
+    if (/^\s*\|.*\|\s*$/.test(plain)) {
+      if (/^[\s|:-]+$/.test(plain)) continue; // 머리글 아래 구분 줄
+      const tag = table ? 'td' : 'th';
+      if (!table) nodes.push(table = el('table'));
+      table.append(el('tr', {}, ...plain.trim().slice(1, -1).split('|').map(c => el(tag, { text: c.trim() }))));
+      continue;
+    }
+    table = null;
     if (!plain.trim()) continue;
     const head = plain.match(/^(#{1,4}) +(.*)/);
     const item = plain.match(/^\s*- +(.*)/);

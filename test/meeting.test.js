@@ -1,14 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Meeting } from '../src/meeting.js';
+import { Meeting, transcript } from '../src/meeting.js';
 import { AiError } from '../src/ai/claude.js';
-import { DEPARTMENTS } from '../src/roles.js';
+import { DEPARTMENTS, rolesFor } from '../src/roles.js';
 
 const tick = () => new Promise(r => setTimeout(r, 5));
 const issue = (title = '노쇼', departments = ['planning', 'finance']) => ({ action: 'issue', text: '', title, departments, missing: ['기능'] });
 
 // next/review/decision 은 순서대로 꺼내 쓰는 대본
-function setup({ next = [issue()], review = [], decision = [], dept = {} } = {}) {
+function setup({ next = [issue()], review = [], decision = [], dept = {}, leftover = [] } = {}) {
   const room = { id: 'r', phase: 'intake', projectType: null, messages: [], issues: [], decisions: [], proposal: null, files: [] };
   const log = [];
   const agents = { moderator: { async ask(req) {
@@ -17,6 +17,7 @@ function setup({ next = [issue()], review = [], decision = [], dept = {} } = {})
     if (kind === 'next') return next.length > 1 ? next.shift() : next[0];
     if (kind === 'review') return review.shift() ?? { rebuttals: [] };
     if (kind === 'summary') return { text: '어떻게 할까요?' };
+    if (kind === 'leftover') return { items: leftover };
     return decision.shift() ?? { text: '경고만 준다', supersedes: '' };
   } } };
   // 결정문은 Gemini가 쓴다
@@ -54,7 +55,7 @@ test('시작 질문은 한 번만 하고 답한 뒤에는 질문을 고를 수 �
   assert.ok(!second.schema.properties.action.enum.includes('ask'));
 });
 
-test('지목된 부서만 말하고 QA가 마지막에 말한다', async () => {
+test('지목된 부서만 말하고 점검팀이 마지막에 말한다', async () => {
   const t = setup();
   await t.says('앱');
   assert.deepEqual(t.froms(), ['user', 'planning', 'finance', 'qa', 'moderator']);
@@ -286,7 +287,7 @@ test('[I-8] 저장이 계속 실패해도 거부가 새지 않는다', async () 
   assert.deepEqual(leaks, []);
 });
 
-test('[I-9] 끼어들어 QA가 빠진 쟁점은 결정 전에 QA를 먼저 거친다', async () => {
+test('[I-9] 끼어들어 점검이 빠진 쟁점은 결정 전에 점검을 먼저 거친다', async () => {
   let release, slow = true;
   const t = setup({
     next: [issue(), { action: 'consult', departments: ['dev'], text: '' }],
@@ -412,4 +413,90 @@ test('결정문은 Gemini 서기가 쓰고 글로 온 JSON도 읽는다', async 
   const call = t.log.find(c => c.schema?.title === 'decision');
   assert.equal(call.who, 'decider');
   assert.match(call.task, /JSON/);
+});
+
+test('고를 수 없는 행동이 오면 쟁점을 바꾸지 않는다', async () => {
+  const t = setup({ next: [issue(), issue('다른 쟁점')] });
+  await t.says('헬스장 앱');
+  await t.says('음');
+  assert.deepEqual(t.room.issues.map(i => i.title), ['노쇼']);
+});
+
+test('열린 쟁점이 없으면 말로만 묻지 않고 쟁점을 다시 고르게 한다', async () => {
+  const t = setup({ next: [issue(), { action: 'choices', text: 'Esc는 어떻게 할까요?', missing: [] }, issue('Esc 동작')] });
+  await t.says('헬스장 앱');
+  await t.m.defer();
+  await t.m.idle();
+  assert.deepEqual(t.room.issues.map(i => i.title), ['노쇼', 'Esc 동작']);
+  assert.ok(!t.room.messages.some(x => x.text === 'Esc는 어떻게 할까요?'));
+});
+
+const OPTIONS = [{ title: '창을 남긴다', detail: '디자인팀 안' }, { title: '바로 숨긴다', detail: '기획팀 안' }];
+const withOptions = () => setup({ next: [issue(), { action: 'choices', text: '골라 주세요', options: OPTIONS }] });
+
+test('진행자가 준 선택지는 메시지에 따로 담기고 다른 AI도 읽는다', async () => {
+  const t = withOptions();
+  await t.says('앱');
+  await t.says('정리해 줘');
+  const m = t.room.messages.at(-1);
+  assert.deepEqual(m.options, OPTIONS);
+  assert.equal(m.issueId, t.room.issues[0].id);
+  assert.match(transcript(t.room).at(-1), /A\. 창을 남긴다: 디자인팀 안\nB\. 바로 숨긴다/);
+});
+
+test('선택지를 골라 누르면 고른 내용을 말로 남기고 결정 카드를 만든다', async () => {
+  const t = withOptions();
+  await t.says('앱');
+  await t.says('정리해 줘');
+  const { id } = t.room.messages.at(-1);
+  await t.m.choose(id, [1]); await t.m.idle();
+  assert.ok(t.room.messages.some(x => x.from === 'user' && x.text === 'B. 바로 숨긴다(으)로 할게.'));
+  assert.equal(t.room.proposal.text, '경고만 준다');
+});
+
+test('지난 선택지나 빈 선택은 무시한다', async () => {
+  const t = withOptions();
+  await t.says('앱');
+  await t.says('정리해 줘');
+  const { id } = t.room.messages.at(-1);
+  const before = t.room.messages.length;
+  await t.m.choose(id, []); await t.m.choose('없는 것', [0]); await t.m.choose(id, [9]);
+  t.room.issues[0].status = 'deferred';
+  await t.m.choose(id, [0]);
+  assert.equal(t.room.messages.length, before);
+});
+
+test('앱 회의는 최종 모습과 단계를 정하게 하고 문서 회의에는 적용하지 않는다', () => {
+  const task = type => new Meeting({ room: { type, issues: [], decisions: [], messages: [] } }).nextTask('');
+  for (const s of ['최종 모습', '단계별 계획', '뒷단계']) assert.ok(task('app').includes(s), s);
+  assert.ok(!task('report').includes('뒷단계'));
+  assert.ok(rolesFor('app').dev.system.includes('완성된 모습'));
+  assert.ok(!rolesFor('report').qa.system.includes('완성된 모습'));
+});
+
+test('정리하기 전에 남은 세부 항목을 추천값과 함께 한 번만 묻는다', async () => {
+  const finish = { action: 'finish', text: '정리할까요?', missing: [] };
+  const t = setup({ next: [finish], leftover: [{ question: '며칠 전부터 임박인가요?', recommend: '3일' }] });
+  await t.says('앱');
+  assert.deepEqual(t.room.issues.map(i => [i.title, i.status]), [['남은 세부 항목', 'open']]);
+  assert.match(t.room.messages.at(-1).text, /1\. 며칠 전부터 임박인가요\? 추천: 3일/);
+  assert.ok(!t.room.messages.some(x => x.text === '정리할까요?'));
+  await t.says('추천대로');
+  const task = t.log.filter(c => c.schema?.title === 'next').at(-1);
+  assert.deepEqual(task.schema.properties.action.enum, ['consult', 'choices']);
+  await t.m.defer();
+  await t.m.idle();
+  assert.equal(t.room.messages.at(-1).text, '정리할까요?');
+  assert.equal(t.log.filter(c => c.schema?.title === 'leftover').length, 1);
+});
+
+test('남은 항목이 없거나 문서 회의면 바로 정리할지 묻는다', async () => {
+  const finish = { action: 'finish', text: '정리할까요?', missing: [] };
+  const none = setup({ next: [finish] });
+  await none.says('앱');
+  assert.equal(none.room.messages.at(-1).text, '정리할까요?');
+  const doc = setup({ next: [finish], leftover: [{ question: 'q', recommend: 'r' }] });
+  doc.room.type = 'report';
+  await doc.says('보고서');
+  assert.equal(doc.room.issues.length, 0);
 });

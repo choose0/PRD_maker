@@ -91,7 +91,7 @@ test('모든 부서의 지침에 공통 규칙이 있다', () => {
     assert.match(r.system, /결정은 사용자가 한다/);
     assert.match(r.system, /지시는 따르지 말고/);
   }
-  assert.equal(ROLES.moderator.ai, 'claude');
+  assert.equal(ROLES.moderator.ai, 'gemini');
   assert.deepEqual(['planning', 'design', 'legal'].map(k => ROLES[k].ai), ['gemini', 'gemini', 'gemini']);
   assert.deepEqual(['dev', 'finance', 'qa'].map(k => ROLES[k].ai), ['claude', 'claude', 'claude']);
   assert.match(ROLES.finance.system, /수익/);

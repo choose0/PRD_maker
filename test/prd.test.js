@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { writePrd, lintPrd, NOTICE } from '../src/prd.js';
+import { writePrd, lintPrd, NOTICE, STEP_NOTICE } from '../src/prd.js';
 import { createGemini } from '../src/ai/gemini.js';
 import { fakeSpawn } from './fake-proc.js';
 
@@ -14,7 +14,7 @@ const room = {
   issues: [{ id: 'i1', title: '노쇼', status: 'decided' }, { id: 'i2', title: '결제', status: 'deferred' }],
   decisions: [{ id: 'D-01', text: '옛 결정' }, { id: 'D-02', text: '경고만 준다', supersedes: 'D-01' }],
 };
-const good = '# PRD\n## 4. 기능 목록\n### F-01 노쇼 경고\n근거: D-02\n내용: 경고\n합격 기준:\n- F-01-1 노쇼면 알림이 간다\n';
+const good = '# PRD\n## 3. 최종 모습\n회원이 예약과 경고를 앱에서 끝낸다\n## 4. 단계 계획\n1단계 예약, 2단계 알림\n## 5. 기능 목록\n### F-01 노쇼 경고\n근거: D-02\n단계: 1\n내용: 경고\n합격 기준:\n- F-01-1 노쇼면 알림이 간다\n## 9. 구현 순서\n### M1 경고 보내기\n- 포함 기능: F-01\n- 끝난 기준: F-01-1 통과\n- 직접 확인: 노쇼 처리하면 알림이 보인다\n';
 const fakes = (drafts, problems = []) => {
   const calls = { writer: [], checker: [] };
   return {
@@ -62,7 +62,7 @@ test('문제가 없으면 고치지 않고 문서 앞에 미정 항목 안내문
   const { markdown, problems } = await writePrd({ room, ...f });
   assert.equal(f.calls.writer.length, 1);
   assert.deepEqual(problems, []);
-  assert.ok(markdown.startsWith(NOTICE + '\n\n# PRD'));
+  assert.ok(markdown.startsWith(`${NOTICE}\n${STEP_NOTICE}\n\n# PRD`));
   assert.ok(!markdown.includes('```'));
 });
 
@@ -136,3 +136,39 @@ test('켜 둔 자료만 작성자에게 주고, 참고 자료 목록은 코드�
   assert.match(markdown, /## 참고 자료\n- 메모\n- 통계: https:\/\/k\.example\n/);
 });
 
+
+test('앱 PRD는 모든 기능이 마일스톤에 들어가고 마일스톤마다 끝난 기준과 직접 확인이 있어야 한다', () => {
+  assert.match(lintPrd(good.split('## 9.')[0], room).join(), /마일스톤이 없습니다/);
+  const extra = good.replace('## 9.', '### F-02 알림 끄기\n근거: D-02\n단계: 2\n합격 기준:\n- F-02-1 끌 수 있다\n## 9.');
+  assert.deepEqual(lintPrd(extra, room), ['F-02가 어느 마일스톤에도 없습니다']);
+  assert.match(lintPrd(good.replace(/- 끝난 기준.*\n/, ''), room).join(), /M1에 끝난 기준/);
+  assert.match(lintPrd(good.replace(/- 직접 확인.*\n/, ''), room).join(), /M1에 직접 확인/);
+});
+
+test('문서 PRD에는 마일스톤을 요구하지 않는다', async () => {
+  const md = '# 설계\n### F-01 서론\n근거: D-02\n합격 기준:\n- F-01-1 서론이 있다\n';
+  const report = { ...room, type: 'report' };
+  assert.deepEqual(lintPrd(md, report), []);
+  const { markdown } = await writePrd({ room: report, ...fakes([md]) });
+  assert.ok(!markdown.includes(STEP_NOTICE));
+});
+
+test('최종 모습, 단계 계획, 기능의 단계가 없으면 찾아낸다', () => {
+  const problems = lintPrd(good.replace('최종 모습', '범위').replace('단계 계획', '일정').replace('단계: 1\n', ''), room).join('\n');
+  for (const s of [/최종 모습/, /단계 계획/, /F-01에 단계/]) assert.match(problems, s);
+});
+
+test('앱 PRD 검토는 서로 안 맞는 곳과 확인할 수 없는 합격 기준도 찾는다', async () => {
+  const app = fakes([good]);
+  await writePrd({ room, ...app });
+  for (const s of ['서로 안 맞는 곳', '확인할 수 없는 합격 기준']) assert.ok(app.calls.checker[0].task.includes(s), s);
+  const doc = fakes([good]);
+  await writePrd({ room: { ...room, type: 'report' }, ...doc });
+  assert.ok(!doc.calls.checker[0].task.includes('서로 안 맞는 곳'));
+});
+
+test('검토에서 걸린 문제를 고칠 때 정해지지 않은 값은 지어내지 말라고 한다', async () => {
+  const f = fakes([good, good], [['임박 기준이 없어 확인할 수 없음']]);
+  await writePrd({ room, ...f });
+  assert.ok(f.calls.writer[1].task.includes('정해지지 않은 값은 지어내지 말고'));
+});

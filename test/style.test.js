@@ -83,3 +83,19 @@ test('부서 발언은 걸러서 남기고, 내 말은 그대로 둔다', async 
   await m.idle();
   assert.deepEqual(room.messages.map(x => x.text), ['@편집 가\u00B7나', '근거, 결론, 앞에']);
 });
+
+test('회의 발언은 존댓말로 하라고 모든 부서에 지시한다', () => {
+  for (const type of ['app', 'report']) {
+    for (const r of Object.values(rolesFor(type))) assert.match(r.system, /회의 발언은 .*존댓말/, r.name);
+  }
+});
+
+test('마지막 검사 부서의 이름은 점검팀이다', () => {
+  for (const type of ['app', 'report']) assert.equal(rolesFor(type).qa.name, '점검팀');
+});
+
+test('회의 발언 지침에 읽기 쉬운 글과 펼친 설명의 구성 규칙이 있다', () => {
+  for (const r of Object.values(rolesFor('app'))) {
+    for (const word of ['한 문장에는 한 가지만', '명사를 줄줄이', '번호만 부르지 않고', '### 소제목', '표']) assert.ok(r.system.includes(word), `${r.name}: ${word}`);
+  }
+});

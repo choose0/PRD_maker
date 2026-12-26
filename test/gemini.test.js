@@ -117,3 +117,15 @@ test('참고 자료는 바뀌었을 때만 다시 보내고, 모두 끄면 쓰�
   assert.doesNotMatch(b, /참고 자료/);
   assert.match(c, /쓰지 마/);
 });
+
+test('형식을 요구하면 JSON을 꺼내 객체로 돌려준다', async () => {
+  const f = fake(() => result('네. {"text": "어느 쪽인가요?"} 끝'));
+  const value = await make(f).ask({ lines: [], task: '정리해', schema: { type: 'object', title: 'summary' } });
+  assert.deepEqual(value, { text: '어느 쪽인가요?' });
+  assert.ok(f.calls[0].turns[0].includes('"title":"summary"'));
+});
+
+test('형식에 맞는 답이 없으면 실패한다', async () => {
+  const f = fake(() => result('그냥 글'));
+  await assert.rejects(make(f).ask({ lines: [], task: 't', schema: { type: 'object' } }), /정해진 형식/);
+});

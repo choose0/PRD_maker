@@ -69,9 +69,17 @@ export function createGemini({ system, cwd, model, spawnFn = spawn }) {
     });
   }
 
+  // 형식을 요구한 질문은 형식을 글로 알려 주고 JSON을 꺼낸다
+  async function answer(request) {
+    const { schema, task } = request;
+    if (!schema) return send(request);
+    const text = await send({ ...request, task: `${task}\n\n다른 말 없이 아래 JSON Schema에 맞는 JSON 하나만 답해: ${JSON.stringify(schema)}` });
+    try { return readJson(text); } catch { throw new AiError('failed', 'Gemini가 정해진 형식으로 답하지 않았습니다'); }
+  }
+
   return {
     ask(request) {
-      const next = chain.then(() => send(request));
+      const next = chain.then(() => answer(request));
       chain = next.catch(() => {});
       return next;
     },
